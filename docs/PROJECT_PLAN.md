@@ -13,6 +13,7 @@ The plan was checked against the challenge rules and the live nflverse files.
 - **Player scope reworded.** The published numbers come from "took a snap in any earlier game this season", not "in their previous game". The literal previous-game rule gives 580 player-weeks, not about 890.
 - **Four past seasons scored.** v2 gets 86% on 2022–2025 against a 51% baseline. This is the strongest evidence the project has.
 - **Week 15 is no longer described as "called before kickoff".** The repo was created on Dec 23, so nothing in it can prove that. Week 16 is the first provable locked week.
+- **The showcase design is now the page spec.** It is saved as `docs/design/showcase.html`; see [Scorecard page](#scorecard-page) for what stays and what changes.
 - **The leakage test is redesigned.** Injury files from 2025 on have no date column, so a test on row dates cannot work.
 
 ## Challenge fit
@@ -103,7 +104,7 @@ src/snap_judgment/
   cli.py               the commands below
 data/locked/           season, week and lock time: call sheet + injury snapshot
 tests/                 unit, leakage and browser tests
-web/                   index.html, app.js, styles.css, data/scorecard.json
+web/                 docs/                  this plan, design/showcase.html, tasks/, styles.css, data/scorecard.json
 ```
 
 **Commands**
@@ -124,9 +125,36 @@ web/                   index.html, app.js, styles.css, data/scorecard.json
 3. **Rules are pure functions.** Status and practice in, call out. They never receive snap counts, so they can't use the answer. A missing practice status on a Questionable player gives "no call".
 4. **Locks are per game.** Each call sheet row stores the game, kickoff time, lock time, rule version and evidence. The lock command refuses games that have started and never overwrites an earlier call.
 5. **Two separate records.** *Locked* means committed and pushed before kickoff. *Backtest* means everything else, including week 15. The page never adds them together.
-6. **The page does no scoring.** It reads `scorecard.json`, which holds totals, calls, evidence, rule version, data date and record type.
+6. **The page makes no calls and grades none.** It reads `scorecard.json`, which holds each call, result, evidence, rule version, data date and record type. A test checks that the page's totals match Python's.
 
-**The page (MVP):** headline accuracy against the baseline, coverage, v1/v2 switch, week filter, and a call table with evidence and result. It must handle pending games, weeks with no data and a failed data load, and work on a phone.
+## Scorecard page
+
+The page starts from `docs/design/showcase.html`. It already works: one self-contained file in plain HTML, CSS and JavaScript, with light and dark modes and no console errors. All 889 of its player rows match the nflverse data on Dec 23.
+
+**Keep:** the look, the headline scorecard, the view and v1/v2 controls, the signal table, the player cards with filters, and the method section.
+
+**Change to make it live**
+
+| Now | Change |
+| --- | --- |
+| Player rows pasted into the HTML | Load `data/scorecard.json`; show a clear message if it fails |
+| Rules and grading also run in the page's JavaScript | Python makes and grades every call; the page only filters and adds up its results |
+| Weeks 2–14 only | Add week 15 (backtest), week 16 (locked) and the 2022–2025 result |
+| One record | Label each view "Locked before kickoff" or "Backtest"; never add them together |
+| Every player has a result | Add a "Pending" state for games without snap counts |
+| v1 and v2 calls fall off the right edge on phones | Fit the signal table to a phone screen |
+
+**Correct the wording**
+
+| On the page | Problem | Fix |
+| --- | --- | --- |
+| Planner "freezes the evidence", Builder "makes the call", Tester "scores" | These are the build agents, and the app has none. The third is also called Reviewer everywhere else | Method section shows the app's steps: Snapshot, Call and lock, Score. A separate line credits Planner, Builder and Reviewer for building it |
+| "Agent correct on its calls" | Same problem | "Calls correct" |
+| "played the week before" and "took a snap in their previous game" | The data uses any earlier game: 204 of the 891 last played three or more weeks earlier | "took a snap earlier this season" |
+| The v1 rule "dragged the score below the baseline" | v1 scored 76% against 63% overall. Only that one group fell below, at 48% against 52% | "did worse than the baseline on that group" |
+| "Likely a late scratch", "practice rest for veterans" | Guesses the data can't support | State the evidence and result only |
+| "23 snaps · 1%" | Snaps include special teams, but the percentage doesn't | Show offense or defense share and special-teams snaps separately |
+| "Not on the report": 93% (419 of 452) | Not recomputed yet | Reproduce it in the pipeline or cut the card |
 
 ## Data sources and challenges
 
@@ -170,7 +198,7 @@ Weeks 2–14 of 2026, recomputed Dec 23:
 | v1 | 76% (289 / 380) | 63% | 43% |
 | v2 | 89% (233 / 263) | 68% | 30% |
 
-**In scope:** Questionable or Doubtful players who took a snap in any earlier game that season (891 player-weeks). The Dec 14 version had 889; the cause of the two-row difference is not known, so tests run on a saved snapshot. The baseline covers the same players the rule set made calls on.
+**In scope:** Questionable or Doubtful players who took a snap in any earlier game that season (891 player-weeks). The Dec 14 version had 889. The two extra rows are players from JAX–PIT, the Monday night game on Dec 14, which had not been scored yet. Tests run on a saved snapshot so later updates can't break them. The baseline covers the same players the rule set made calls on.
 
 Nearly all of v2’s lift comes from Doubtful tags. On Questionable players v2 only ever says "plays", so it always ties the baseline there. Say this openly on the page.
 
@@ -218,7 +246,7 @@ The week 16 lock is the one deadline that can't move, so the pipeline and lock c
 | Dec 23–24 | Load, join, rules v1 and v2, lock command | 0 unmatched IDs; 891 player-weeks in weeks 2–14; lock refuses a game that has started |
 | Dec 24–28 | **Lock week 16** (schedule below) | Each call sheet is pushed before kickoff |
 | Dec 25–26 | Scoring and backtest, with unit tests; score week 15 | Tests reproduce both results tables |
-| Dec 27–28 | Scorecard page (from the showcase design) | Playwright: page loads, filters work, no console errors, readable on a phone |
+| Dec 27–28 | Connect the showcase page to `scorecard.json`; make the wording fixes | Playwright: totals match Python, filters work, load failure handled, no console errors, readable on a phone |
 | Dec 29–30 | Score week 16; deploy to Vercel | All week 16 games have snap counts; live link works without sign-in |
 | Dec 31–Jan 1 | README, 45-second recording, make the repo public, submit | Setup works from a fresh clone; links open when signed out |
 
@@ -234,9 +262,9 @@ The week 16 lock is the one deadline that can't move, so the pipeline and lock c
 
 **Main risk:** on Dec 23 the injury file had no week 16 rows, so week 16 calls can't be made yet. nflverse refreshes injuries at 2:00 am and 12:00 pm ET each day; the noon run catches late reports. Run each lock after the noon refresh. For GB–CHI, lock after the 2:00 am run on Christmas morning if its statuses are there; otherwise there is about an hour after noon. If a game's statuses aren't published in time, skip that lock and say so.
 
-**If time runs short, cut in this order:** v1/v2 switch, seasons before 2025 on the page, visual polish. Never cut the locks, tests or README.
+**If time runs short, cut in this order:** 2022–2025 detail beyond the one headline result, the "Not on the report" card. Never cut the locks, tests or README.
 
-**Still open:** the showcase design isn't in the repo, and the challenge PDF gives no exact submission deadline. Confirm both.
+**Still open:** the challenge PDF gives no exact submission deadline. Confirm it.
 
 ## Demo script
 
