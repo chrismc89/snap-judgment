@@ -180,8 +180,16 @@ def _git(folder: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def refuse_shallow(folder: Path) -> None:
+    if _git(folder, "rev-parse", "--is-shallow-repository") == "true":
+        raise ShallowClone(
+            "This is a shallow clone, so saved files can't be checked against Git history. "
+            "Run `git fetch --unshallow` and try again."
+        )
+
+
 def committed_at(folder: Path) -> datetime | None:
-    """Commit time of an untouched lock folder; None if uncommitted or changed since."""
+    """Commit time of an untouched lock or snapshot folder; None if uncommitted or changed since."""
     if _git(folder, "status", "--porcelain", "--ignored", "--", "."):
         return None
     commits = _git(folder, "log", "--format=%cI", "--", ".").splitlines()
@@ -193,11 +201,8 @@ def _verified_folders(
 ) -> tuple[list[tuple[Path, dict, set[str]]], list[str]]:
     """Each lock folder that holds up, its metadata and the games it counts for; and problems."""
     folders = lock_folders(root, season, week)
-    if folders and _git(folders[0], "rev-parse", "--is-shallow-repository") == "true":
-        raise ShallowClone(
-            "This is a shallow clone, so locks can't be checked against Git history. "
-            "Run `git fetch --unshallow` and try again."
-        )
+    if folders:
+        refuse_shallow(folders[0])
     current = {g["game_id"]: g["kickoff"] for g in games(schedules).iter_rows(named=True)}
     counted, good, problems = [], set(), []
     for folder in folders:

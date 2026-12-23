@@ -70,11 +70,14 @@ def save_snapshot(tables: Tables, root: Path = SNAPSHOT_ROOT, now: datetime | No
     return path
 
 
+def newest_snapshot() -> Path:
+    found = sorted(p for p in SNAPSHOT_ROOT.glob("*") if p.is_dir())
+    if not found:
+        raise FileNotFoundError("no snapshot found; run `snap fetch` first")
+    return found[-1]
+
+
 def read_snapshot(path: Path | None = None) -> Tables:
     """Read a snapshot; the newest one by default."""
-    if path is None:
-        found = sorted(p for p in SNAPSHOT_ROOT.glob("*") if p.is_dir())
-        if not found:
-            raise FileNotFoundError("no snapshot found; run `snap fetch` first")
-        path = found[-1]
+    path = path or newest_snapshot()
     return Tables(**{name: pl.read_parquet(path / f"{name}.parquet") for name in COLUMNS})

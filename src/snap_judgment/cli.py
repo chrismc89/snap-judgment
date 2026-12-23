@@ -1,4 +1,4 @@
-"""Command line: fetch, backtest, lock, score."""
+"""Command line: fetch, backtest, lock, score, export."""
 
 import argparse
 import sys
@@ -7,12 +7,11 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from . import load, lock
+from . import export, load, lock
+from .export import SEASON
 from .join import EASTERN, build_calls, leave_out_unmatched, unmatched
 from .rules import CURRENT, VERSIONS
 from .score import attach_outcomes, summarize
-
-SEASON = 2026
 
 
 def parse_seasons(text: str) -> list[int]:
@@ -138,6 +137,33 @@ def cmd_score(args: argparse.Namespace) -> None:
         print(f"No calls for week {args.week} yet.")
 
 
+def cmd_export(args: argparse.Namespace) -> None:
+    snapshot = load.newest_snapshot()
+    lock.refuse_shallow(snapshot)
+    if lock.committed_at(snapshot) is None:
+        sys.exit(f"{snapshot} is not committed, or changed after its first commit. Not exported.")
+    tables = load.read_snapshot(snapshot)
+    missing = export.seasons_missing(tables)
+    if missing:
+        sys.exit(f"{snapshot} lacks seasons {missing}. Not exported.")
+    for p in export.lock_problems(tables):
+        print(f"WARNING: {p}")
+    data = export.scorecard(tables, snapshot.name)
+    path = export.write(data)
+
+    # Totals of the rows just written, not a second calculation from the tables.
+    schema = {"record": pl.String, "played": pl.Boolean} | dict.fromkeys(VERSIONS, pl.String)
+    rows = [
+        {"record": c["record"], "played": c["played"]} | {v: c[v]["call"] for v in VERSIONS}
+        for c in data["calls"]
+    ]
+    calls = pl.DataFrame(rows, schema=schema)
+    for record in ("locked", "backtest"):
+        show(f"{SEASON} {record}", calls.filter(pl.col("record") == record))
+    show_ungraded(data["left_out"], "left out, not graded")
+    print(f"Saved {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="snap", description=__doc__)
     sub = parser.add_subparsers(required=True)
@@ -167,6 +193,9 @@ def main() -> None:
     p = sub.add_parser("score", help="grade a week's locked calls against current snap counts")
     p.add_argument("--week", type=int, required=True)
     p.set_defaults(func=cmd_score)
+
+    p = sub.add_parser("export", help="write the page's data from the newest committed snapshot")
+    p.set_defaults(func=cmd_export)
 
     args = parser.parse_args()
     try:

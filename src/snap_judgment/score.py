@@ -9,6 +9,13 @@ from .rules import NO_CALL, PLAYS, SITS
 CORRECT, MISS, PENDING = "correct", "miss", "pending"
 
 
+def finished_games(snaps: pl.DataFrame) -> list[str]:
+    """Games with snap counts for both teams, so a half-loaded game isn't graded as
+    "didn't play"."""
+    teams = snaps.group_by("game_id").agg(pl.col("team").n_unique())
+    return teams.filter(pl.col("team") == 2)["game_id"].to_list()
+
+
 def attach_outcomes(calls: pl.DataFrame, tables: Tables) -> pl.DataFrame:
     """Add snaps and `played`. Both stay null until the game's snap counts exist, and for a
     player with no snap-count ID, whose snaps can't be looked up."""
@@ -16,14 +23,8 @@ def attach_outcomes(calls: pl.DataFrame, tables: Tables) -> pl.DataFrame:
         "game_id", "gsis_id", "snaps", "offense_snaps", "offense_pct",
         "defense_snaps", "defense_pct", "st_snaps",
     )  # fmt: skip
-    # Both teams must be present, so a half-loaded game isn't graded as "didn't play".
-    done = (
-        tables.snaps.group_by("game_id")
-        .agg(pl.col("team").n_unique())
-        .filter(pl.col("team") == 2)["game_id"]
-        .to_list()
-    )
     known = tables.players.drop_nulls()["gsis_id"].to_list()
+    done = finished_games(tables.snaps)
     finished = pl.col("game_id").is_in(done) & pl.col("gsis_id").is_in(known)
     return calls.join(outcomes, on=["game_id", "gsis_id"], how="left").with_columns(
         snaps=pl.when(finished).then(pl.col("snaps").fill_null(0)),
