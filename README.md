@@ -79,7 +79,47 @@ uv run python -m http.server -d web 8000
 | `uv run snap score --week 16` | Grades a week against current snap counts |
 | `uv run snap export` | Writes the page's data, `web/data/scorecard.json`, from the newest committed snapshot |
 | `uv run snap fetch` | Saves a new dated snapshot of the data |
-| `uv run pytest` | Runs the tests; the page tests need `uv run playwright install chromium` once, and are skipped without it |
+| `uv run --locked --group mcp snap-mcp` | Runs the MCP server; Claude starts it for you, as below |
+| `uv run pytest` | Runs the tests; the page tests need `uv run playwright install chromium` once and the MCP tests need `uv sync --group mcp`, and each is skipped without it |
+
+## Ask Claude
+
+You can also ask Claude about a player, a week or the track record. A small read-only MCP server
+on your computer gives it the same data the page shows. From the clone, install it:
+
+```bash
+uv sync --group mcp
+```
+
+Then add it to Claude Code:
+
+```bash
+claude mcp add snap-judgment -- uv run --locked --group mcp snap-mcp
+```
+
+For Claude Desktop, add this to its config file. If Desktop can't find `uv`, use its full path.
+
+```json
+{
+  "mcpServers": {
+    "snap-judgment": {
+      "command": "uv",
+      "args": [
+        "--directory", "/absolute/path/to/snap-judgment",
+        "run", "--locked", "--group", "mcp", "snap-mcp"
+      ]
+    }
+  }
+}
+```
+
+Then ask, for example: "What did Snap Judgment say about TreVeyon Henderson in week 15, and was it
+right?"
+
+- It covers 2026 players only, with totals for 2022–2025.
+- It has no live injury news. Upcoming games appear only once they are locked and exported.
+- You need a Claude app, but the server itself needs no key.
+- Claude writes the final wording, so check the page if an answer looks off.
 
 ## How it was built
 
@@ -93,7 +133,8 @@ agents. Chris approves each task before it is built, and every lock, merge and d
 | [Reviewer](.claude/agents/reviewer.md) | Checks the result against the task and the project rules; never edits files |
 
 The first version of the pipeline was built in the main Claude Code session, then checked by the
-Reviewer. The agent team handled the three tasks after that, in [`docs/tasks/`](docs/tasks/).
+Reviewer. The agent team handled the tasks after that, in [`docs/tasks/`](docs/tasks/). The latest
+is the [MCP server](docs/tasks/04-mcp-server.md).
 
 **One example:** the [scorecard page task](docs/tasks/03-scorecard-page.md). The Reviewer failed the
 Builder's first version because it scrolled sideways on narrow phones and made a claim that wasn't
@@ -106,6 +147,7 @@ see snap counts, and only the scoring code attaches results. The app itself has 
 
 - **Pipeline:** Python 3.13, uv, nflreadpy, Polars and Requests
 - **Page:** plain HTML, CSS and JavaScript, hosted on AWS Amplify
+- **Ask Claude (optional):** MCP Python SDK
 - **Checks:** pytest, Playwright, Ruff and GitHub Actions
 
 ## Known limitations
