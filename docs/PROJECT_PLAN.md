@@ -102,7 +102,8 @@ src/snap_judgment/
   score.py             grade calls, compute the baseline
   export.py            write the page's JSON
   cli.py               the commands below
-data/locked/           season, week and lock time: call sheet + injury snapshot
+data/locked/           one folder per lock: calls, injury report, metadata
+data/snapshots/        dated copies of the data that backtests and tests use
 tests/                 unit, leakage and browser tests
 web/                 docs/                  this plan, design/showcase.html, tasks/, styles.css, data/scorecard.json
 ```
@@ -113,7 +114,8 @@ web/                 docs/                  this plan, design/showcase.html, tas
 | --- | --- |
 | `uv sync` | Installs everything |
 | `uv run snap backtest --seasons 2022-2026` | Scores past weeks |
-| `uv run snap lock --week 16` | Saves calls for games that have not kicked off |
+| `uv run snap fetch` | Saves a dated snapshot of the data |
+| `uv run snap lock --week 16` | Previews calls for games that are ready; `--write` saves them |
 | `uv run snap score --week 16` | Grades locked calls once snap counts arrive |
 | `uv run snap export` | Rebuilds the page's data |
 | `uv run pytest` | Runs all tests |
@@ -123,8 +125,8 @@ web/                 docs/                  this plan, design/showcase.html, tas
 1. **Join path.** Injuries use `gsis_id` and snap counts use `pfr_player_id`; `players` maps one to the other. On Dec 23 every 2026 ID matched. Any unmatched ID stops the run.
 2. **Played.** At least one offense, defense or special-teams snap. No snap row means the player did not play, but only once that game's snap counts exist. Until then the call shows "pending".
 3. **Rules are pure functions.** Status and practice in, call out. They never receive snap counts, so they can't use the answer. A missing practice status on a Questionable player gives "no call".
-4. **Locks are per game.** Each call sheet row stores the game, kickoff time, lock time, rule version and evidence. The lock command refuses games that have started and never overwrites an earlier call.
-5. **Two separate records.** *Locked* means committed and pushed before kickoff. *Backtest* means everything else, including week 15. The page never adds them together.
+4. **Locks are per game.** Each call sheet row stores the game, kickoff time, lock time, rule version and evidence. The lock command refuses games that have started and never overwrites an earlier call. It also refuses a game until nflverse has refreshed after the final report was due: 6 pm ET the day before, or two days before for Sunday and Monday games. A team listing nobody must be confirmed by hand.
+5. **Two separate records.** *Locked* means committed and pushed before kickoff. The score command checks the commit time in Git and rejects any lock changed afterwards. Merge lock commits with a normal merge, never squash or rebase, because those reset the commit time. *Backtest* means everything else, including week 15. The page never adds them together.
 6. **The page makes no calls and grades none.** It reads `scorecard.json`, which holds each call, result, evidence, rule version, data date and record type. A test checks that the page's totals match Python's.
 
 ## Scorecard page
