@@ -10,7 +10,11 @@ dependencies = ["nflreadpy>=0.2.0", "polars>=1.0", "requests>=2.33"]
 snap = "snap_judgment.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.9"]
+dev = [
+    "pytest>=8",
+    "pytest-playwright>=0.7",
+    "ruff>=0.9",
+]
 
 [build-system]
 requires = ["hatchling"]

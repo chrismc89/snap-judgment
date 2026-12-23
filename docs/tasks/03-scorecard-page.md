@@ -34,6 +34,8 @@ always uses the backtest rows from the tuned weeks: 61 of 117 played (52%), v1 w
 **5. Call sheet**
 - Filters: All, Correct, Missed, No call, Pending. Pending means `played` is null; No call excludes
   those, so the four add up to All. Name any `left_out` players for the view, as "not graded".
+- Order: newest week first; within a week, players with a call in the chosen version (pending ones
+  too) before "No call" players. Done in the page, not the export. Chris approved this on Dec 23.
 - Card: "vs" at home, "@" away; last game as "Week 12, 34 snaps"; actual result as "Offense 86%"
   and/or "Defense 30%" plus "Special teams 4 snaps", or "Did not play", or "Pending".
 

@@ -1,0 +1,684 @@
+"""The scorecard page: same totals as Python, records kept apart, and usable by everyone."""
+
+import copy
+import json
+import re
+import subprocess
+from dataclasses import replace
+
+import polars as pl
+import pytest
+from conftest import ROOT
+from playwright.sync_api import expect
+from test_cli import add_null_id, drop_mapping
+from test_export import GAME, before_games, export, lock_week
+from test_lock import WEEK, plan
+
+from snap_judgment.rules import VERSIONS
+from snap_judgment.score import grade, signal, summarize
+
+ERROR = "The scorecard data didn't load"
+BACKTEST, LOCKED = "Backtest", "Locked before kickoff"
+CALL_TEXT = {"plays": "Plays", "sits": "Sits", "no_call": "No call"}
+RESULT_TEXT = {
+    "correct": "Correct", "miss": "Missed", "no_call": "No call", "pending": "Pending",
+}  # fmt: skip
+PRACTICE_TEXT = {
+    "Full": "Full", "Limited": "Limited", "DNP": "Did not practice", None: "None listed",
+}  # fmt: skip
+
+# Everything the tests compare, read in one round trip.
+READ_PAGE = """() => {
+  const text = (id) => document.getElementById(id).innerText.replaceAll('\\u00a0', ' ').trim();
+  const ids = ['headlineRecord', 'correctPct', 'correctCount', 'basePct', 'baseCount',
+    'calledPct', 'calledCount', 'pendingCount', 'notes', 'signalRecord', 'sheetRecord',
+    'shownCount', 'leftOut', 'sheetEmpty', 'pastLabel', 'pastPct', 'pastText', 'pastV1', 'whyV2'];
+  return {
+    ...Object.fromEntries(ids.map((id) => [id, text(id)])),
+    filters: Object.fromEntries([...document.querySelectorAll('#filters button')].map(
+      (b) => [b.dataset.filter, Number(b.querySelector('span').textContent.replace(',', ''))])),
+    signal: [...document.querySelectorAll('#signalRows tr')].map(
+      (tr) => [...tr.cells].map((c) => c.innerText.trim())),
+  };
+}"""
+
+
+# Data
+
+
+@pytest.fixture(scope="session")
+def datasets(tables, season, calls, tmp_path_factory):
+    """Exports with no locks, both records, only pending locks, and a lock with no players."""
+
+    def repo():
+        folder = tmp_path_factory.mktemp("page")
+        subprocess.run(["git", "init", "-q", folder], check=True)
+        return folder
+
+    # Week 15 in both records: one locked game half loaded, and one of its players left out.
+    him = calls.filter(pl.col("game_id") == GAME).row(0, named=True)
+    both, pending, empty = repo(), repo(), repo()
+    lock_week(drop_mapping(season, him["gsis_id"]), both)
+    lock_week(season, pending)
+    lock_week(season, empty, calls=plan(season, empty).calls.clear())
+    half = tables.snaps.filter((pl.col("game_id") != GAME) | (pl.col("team") == "NO"))
+    return {
+        "no_locks": export(tables, repo()),
+        "both": export(replace(tables, snaps=half), both),
+        "pending": export(before_games(tables), pending),
+        "empty_lock": export(before_games(tables), empty),
+        "left_out": export(add_null_id(tables), repo()),
+    }
+
+
+def frame(data):
+    """The exported rows in the shape `summarize` and `signal` read."""
+    schema = dict.fromkeys(("record", "status", "practice", *VERSIONS), pl.String)
+    schema |= {"week": pl.Int64, "played": pl.Boolean}
+    rows = [c | {v: c[v]["call"] for v in VERSIONS} for c in data["calls"]]
+    return pl.DataFrame([{k: r[k] for k in schema} for r in rows], schema=schema)
+
+
+def pct(n, total):
+    return f"{(200 * n + total) // (2 * total)}%" if total else "–"
+
+
+def view_id(record, week=None):
+    return f"{record}-{week or 'season'}"
+
+
+def result(row, version="v2"):
+    return "pending" if row["played"] is None else row[version]["grade"]
+
+
+def key(row):
+    return f"{row['game_id']} {row['gsis_id']}"
+
+
+@pytest.fixture
+def open_page(page, server, datasets):
+    def go(data, wait="aside"):
+        if isinstance(data, str):
+            data = datasets[data]
+        server.serve_json(data)
+        page.goto(server.url)
+        page.locator(wait).wait_for()
+        return page
+
+    return go
+
+
+def choose(page, view=None, version=None, filter=None):
+    if view:
+        page.select_option("#view", view)
+    if version:
+        page.click(f"[data-version={version}]")
+    if filter:
+        page.click(f"[data-filter={filter}]")
+
+
+def show_all(page):
+    while page.locator("#more").is_visible():
+        page.click("#more")
+
+
+def card(page, row):
+    return page.locator(f'.player[data-key="{key(row)}"]')
+
+
+# Totals and views
+
+
+@pytest.mark.parametrize("name", ["no_locks", "both", "pending"])
+def test_every_view_matches_python(open_page, datasets, name):
+    data, page = datasets[name], open_page(name)
+    rows = frame(data)
+    weeks = sorted({(-c["week"], c["record"]) for c in data["calls"]})
+    expected = [("backtest", None), ("locked", None)] + [(r, -w) for w, r in weeks]
+    ids = page.eval_on_selector_all("#view option", "all => all.map(o => o.value)")
+    assert ids == [view_id(*v) for v in expected]
+    assert page.input_value("#view") == "backtest-season"
+
+    for record, week in expected:
+        if record == "locked" and not data["locked_games"]:
+            continue
+        chosen = rows.filter(pl.col("record") == record)
+        other = rows.filter(pl.col("record") != record)
+        if week:
+            chosen, other = (f.filter(pl.col("week") == week) for f in (chosen, other))
+        label = f"{f'Week {week}' if week else 'Season to date'} · "
+        label += LOCKED if record == "locked" else BACKTEST
+        choose(page, view_id(record, week))
+        for version in VERSIONS:
+            choose(page, version=version)
+            seen, s = page.evaluate(READ_PAGE), summarize(chosen, version)
+            assert seen["headlineRecord"] == seen["sheetRecord"] == f"{label} · {version}"
+            about = [label] + ["One week is a small sample"] * bool(week)
+            if s["pending"]:
+                players = "player" if s["pending"] == 1 else "players"
+                about.append(f"{s['pending']} pending {players} not counted")
+            assert seen["signalRecord"] == ". ".join(about) + "." * (len(about) > 1)
+            assert seen["correctPct"] == pct(s["correct"], s["calls"])
+            assert seen["basePct"] == pct(s["baseline_correct"], s["calls"])
+            assert seen["calledPct"] == pct(s["calls"], s["players"])
+            if s["calls"]:
+                assert seen["correctCount"] == f"{s['correct']} / {s['calls']} calls"
+                assert seen["baseCount"] == f"{s['baseline_correct']} / {s['calls']}"
+                assert seen["calledCount"] == f"{s['calls']} / {s['players']} players"
+            else:
+                assert seen["correctCount"] == "No graded calls yet"
+            waiting = f"{s['pending']} pending, not counted" if s["pending"] else ""
+            assert seen["pendingCount"] == waiting
+
+            made = chosen.filter(pl.col("played").is_not_null())
+            grades = made.select(g=grade(version))["g"].to_list()
+            assert seen["filters"] == {
+                "all": chosen.height,
+                "correct": s["correct"],
+                "miss": s["calls"] - s["correct"],
+                "no_call": grades.count("no_call"),
+                "pending": s["pending"],
+            }
+            separate = re.search(r"(\d+) players? in the (\w+) record", seen["notes"])
+            if other.height:
+                assert int(separate[1]) == other.height
+                assert separate[2] != record and "counted separately" in seen["notes"]
+            else:
+                assert separate is None
+            assert ("flattering" in seen["notes"]) == (record == "backtest" and week != 15)
+            # Said only where something is graded, and in words that hold for any score.
+            tie = version == "v2" and s["calls"] > 0
+            assert ('v2 always ties "always plays"' in seen["notes"]) == tie
+            difference = "Any difference from the baseline comes from Doubtful tags."
+            assert (difference in seen["notes"]) == tie
+            assert ("percentage points" in seen["notes"]) == (s["calls"] > 0)
+            assert "lift" not in seen["notes"]
+        assert seen["signal"] == signal_rows(chosen)
+
+
+def signal_rows(rows):
+    """The table as `signal` counts it, with Doubtful players in one row."""
+    counted = {(r["status"], r["practice"]): r for r in signal(rows).to_dicts()}
+    expected = []
+    for status, practices in (
+        ("Questionable", ["Full"]), ("Questionable", ["Limited"]), ("Questionable", ["DNP"]),
+        ("Questionable", [None]), ("Doubtful", list(PRACTICE_TEXT)),
+    ):  # fmt: skip
+        same = pl.col("practice").is_in(practices, nulls_equal=True)
+        group = rows.filter(same, pl.col("status") == status)
+        if not group.height:
+            continue
+        found = [counted[status, p] for p in practices if (status, p) in counted]
+        players, played = (sum(r[k] for r in found) for k in ("players", "played"))
+        practice = "Any" if status == "Doubtful" else PRACTICE_TEXT[practices[0]]
+        versions = [CALL_TEXT[group[v][0]] for v in VERSIONS]
+        expected.append([status, practice, str(players), pct(played, players), "", *versions])
+    return expected
+
+
+def test_published_numbers(open_page):
+    page = open_page("no_locks")
+    seen = page.evaluate(READ_PAGE)
+    assert [seen[k] for k in ("correctPct", "correctCount", "basePct", "baseCount")] == [
+        "87%", "249 / 285 calls", "67%", "191 / 285",
+    ]  # fmt: skip
+    assert (seen["calledPct"], seen["calledCount"]) == ("30%", "285 / 966 players")
+    assert seen["pastLabel"] == "2022–2025 · Backtest on final injury reports"
+    assert seen["pastPct"] == "86%"
+    assert "(1,286 / 1,501), against 51%" in seen["pastText"]
+    assert seen["pastV1"] == "v1: 72% (1,699 / 2,365), against 52%"
+    assert "weeks 2–14, 61 of 117 (52%) played, so v1 was right on 48%" in seen["whyV2"]
+
+    choose(page, "backtest-15")
+    later = page.evaluate(READ_PAGE)
+    assert [later[k] for k in ("correctPct", "correctCount", "basePct", "baseCount")] == [
+        "73%", "16 / 22 calls", "59%", "13 / 22",
+    ]  # fmt: skip
+    assert (later["calledPct"], later["calledCount"]) == ("29%", "22 / 75 players")
+    for fixed in ("pastPct", "pastText", "pastV1", "whyV2"):
+        assert later[fixed] == seen[fixed]
+
+
+# The page shows the data and does not grade
+
+
+def test_changed_data_changes_the_page(open_page, datasets):
+    data = copy.deepcopy(datasets["no_locks"])
+    row = next(c for c in data["calls"] if c["week"] == 15 and c["v2"]["grade"] == "correct")
+    row["v2"]["grade"] = "miss"
+    row["name"] = "<img src=x onerror=alert(1)>"
+    data["past"]["v2"] |= {"calls": 1000, "correct": 420, "baseline_correct": 310}
+    data["past"]["seasons"] = [2031, 2034]
+    data["season"], data["data_date"], data["tuned_weeks"] = 2035, "2035-10-02", [3, 5]
+    page = open_page(data)
+    body = page.locator("body").inner_text().replace("\u00a0", " ")
+    assert "42%\nof v2 calls correct (420 / 1,000), against 31%" in body
+    assert "Real 2035 data" in body and "Oct 2, 2035" in body and "2031–2034" in body
+    assert "chosen on weeks 3–5" in body and "backtest of weeks 3–5" in body
+    assert not re.search(r"2–14|Dec 23|202[2-6]", body)
+
+    assert page.evaluate(READ_PAGE)["correctCount"] == "248 / 285 calls"
+    choose(page, "backtest-15", filter="miss")
+    changed = card(page, row)
+    expect(changed.locator(".tag")).to_have_text("Missed")
+    expect(changed.locator("h3")).to_have_text(row["name"])
+
+
+def test_changed_call_is_shown(open_page, datasets):
+    data = copy.deepcopy(datasets["no_locks"])
+    for c in data["calls"]:
+        if c["status"] == "Doubtful":
+            c["v2"]["call"] = "plays"
+    page = open_page(data)
+    assert page.evaluate(READ_PAGE)["signal"][-1][-2:] == ["Sits", "Plays"]
+
+
+def test_why_v2_claims_only_what_the_numbers_show(open_page, datasets):
+    worse = "It did worse than the baseline on that group"
+    assert worse in open_page("no_locks").evaluate(READ_PAGE)["whyV2"]
+    data = copy.deepcopy(datasets["no_locks"])
+    for c in data["calls"]:
+        if c["practice"] == "DNP" and c["status"] == "Questionable":
+            c["played"], c["v1"]["grade"] = False, "correct"
+    seen = open_page(data).evaluate(READ_PAGE)["whyV2"]
+    assert "0 of 117 (0%) played, so v1 was right on 100%. v2 makes no call there." in seen
+    assert worse not in seen
+
+
+def test_no_calls_at_all(open_page, datasets):
+    page = open_page(datasets["no_locks"] | {"calls": []})
+    expect(page.locator("#badge")).to_have_text("Real 2026 data · as of Dec 23, 2026")
+    assert not re.search("infinity|nan|undefined", page.locator("body").inner_text(), re.I)
+
+
+# Call sheet
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_filters_show_the_right_cards_to_the_last_one(open_page, datasets, version):
+    page = open_page("both")
+    choose(page, "locked-15", version)
+    rows = [c for c in datasets["both"]["calls"] if c["record"] == "locked"]
+    assert {result(r, version) for r in rows} == {"correct", "miss", "no_call", "pending"}
+    for name in ("all", "correct", "miss", "no_call", "pending"):
+        choose(page, filter=name)
+        show_all(page)
+        wanted = [r for r in rows if name in ("all", result(r, version))]
+        shown = page.eval_on_selector_all(
+            ".player",
+            "all => all.map(c => [c.dataset.key, c.querySelector('.tag').textContent,"
+            " c.querySelector('dd').textContent])",
+        )
+        assert sorted(shown) == sorted(
+            [key(r), RESULT_TEXT[result(r, version)], CALL_TEXT[r[version]["call"]]] for r in wanted
+        )
+
+
+def test_show_more_keeps_open_cards_and_reaches_the_end(open_page):
+    page = open_page("no_locks")
+    choose(page, "backtest-15")
+    expect(page.locator(".player")).to_have_count(24)
+    expect(page.locator("#shownCount")).to_have_text("24 of 75 players shown")
+    page.locator("summary").first.click()
+    page.click("#more")
+    expect(page.locator(".player").nth(24).locator("summary")).to_be_focused()
+    show_all(page)
+    expect(page.locator(".player")).to_have_count(75)
+    expect(page.locator("#shownCount")).to_have_text("75 of 75 players shown")
+    expect(page.locator("details[open]")).to_have_count(1)
+    keys = page.eval_on_selector_all(".player", "all => all.map(c => c.dataset.key)")
+    assert len(set(keys)) == 75
+
+
+@pytest.mark.parametrize("name, view", [("no_locks", "backtest-season"), ("both", "locked-15")])
+def test_players_with_a_call_come_first_in_each_week(open_page, datasets, name, view):
+    record = view.partition("-")[0]
+    rows = [c for c in datasets[name]["calls"] if c["record"] == record]
+    page, orders = open_page(name), []
+    choose(page, view)
+    for version in ("v2", "v1", "v2"):
+        choose(page, version=version)
+        # Stable sorts, so rows that tie keep the order of the JSON.
+        wanted = sorted(rows, key=lambda c: c["team"])
+        wanted.sort(key=lambda c: (-c["week"], c[version]["call"] == "no_call"))
+        wanted = [key(c) for c in wanted]
+        keys = "all => all.map(c => c.dataset.key)"
+        assert page.eval_on_selector_all(".player", keys) == wanted[:24]
+        show_all(page)
+        assert page.eval_on_selector_all(".player", keys) == wanted
+        orders.append(wanted)
+    assert orders[0] == orders[2] != orders[1]
+    if name == "both":
+        assert any(c["played"] is None and c["v2"]["call"] != "no_call" for c in rows)
+
+
+def actual(row):
+    if row["played"] is None:
+        return ["Pending"]
+    if not row["played"]:
+        return ["Did not play"]
+    snaps = row["st_snaps"]
+    return (
+        [f"Offense {row['offense_pct']}%"] * bool(row["offense_snaps"])
+        + [f"Defense {row['defense_pct']}%"] * bool(row["defense_snaps"])
+        + [f"Special teams {snaps} snap{'s' * (snaps != 1)}"] * bool(snaps)
+    )
+
+
+def test_card_text(open_page, datasets):
+    rows = [c for c in datasets["both"]["calls"] if c["week"] == 15]
+    kinds = {
+        "home": lambda c: c["home"],
+        "away": lambda c: not c["home"],
+        "special teams only": lambda c: c["snaps"] and c["snaps"] == c["st_snaps"],
+        "two kinds": lambda c: c["offense_snaps"] and c["st_snaps"],
+        "did not play": lambda c: c["played"] is False,
+        "pending": lambda c: c["played"] is None,
+    }
+    page = open_page("both")
+    for kind, matches in kinds.items():
+        row = next((c for c in rows if matches(c)), None)
+        assert row, kind
+        choose(page, view_id(row["record"], 15))
+        show_all(page)
+        shown = card(page, row)
+        shown.locator("summary").click()
+        text = shown.inner_text()
+        assert f"{row['team']} {'vs' if row['home'] else '@'} {row['opponent']} · Week 15" in text
+        assert shown.locator("dl div").nth(1).locator("dd").all_inner_texts() == actual(row)
+        snaps = f"{row['last_snaps']} snap{'s' * (row['last_snaps'] != 1)}"
+        assert f"Last game: Week {row['last_week']}, {snaps}" in text
+        assert f"Last practice: {PRACTICE_TEXT[row['practice']]}" in text
+
+
+def test_one_snap_and_both_sides_of_the_ball(open_page, datasets):
+    data = copy.deepcopy(datasets["no_locks"])
+    row = max(data["calls"], key=lambda c: (c["week"], c["team"] == "ARI"))
+    row |= {
+        "played": True, "last_snaps": 1, "offense_snaps": 60, "offense_pct": 86,
+        "defense_snaps": 1, "defense_pct": 0, "st_snaps": 1,
+    }  # fmt: skip
+    page = open_page(data)
+    choose(page, "backtest-15")
+    lines = card(page, row).locator("dl div").nth(1).locator("dd").all_inner_texts()
+    assert lines == ["Offense 86%", "Defense under 1%", "Special teams 1 snap"]
+    card(page, row).locator("summary").click()
+    assert re.search(r"Week \d+, 1 snap$", card(page, row).inner_text(), re.M)
+
+
+def test_player_with_two_games_in_a_week_has_two_cards(open_page, datasets):
+    data = copy.deepcopy(datasets["no_locks"])
+    row = data["calls"][-1]
+    twin = copy.deepcopy(row) | {"game_id": GAME, "team": "NO"}
+    data["calls"].append(twin)
+    page = open_page(data)
+    choose(page, "backtest-15")
+    show_all(page)
+    for one in (row, twin):
+        expect(card(page, one)).to_have_count(1)
+
+
+def test_left_out_players_are_named_in_their_own_view(open_page, datasets):
+    page = open_page("both")
+    [lost] = datasets["both"]["left_out"]
+    expect(page.locator("#leftOut")).to_be_hidden()
+    for view in ("locked-season", "locked-15"):
+        choose(page, view)
+        expect(page.locator("#leftOut")).to_be_visible()
+        assert page.evaluate(READ_PAGE)["leftOut"] == (
+            f"1 player not graded: {lost['name']}, {lost['team']}, week {WEEK} (no snap-count ID)."
+        )
+    choose(page, "backtest-15")
+    expect(page.locator("#leftOut")).to_be_hidden()
+
+    page = open_page("left_out")
+    choose(page, "backtest-15")
+    expect(page.locator("#leftOut")).to_contain_text("not graded: unnamed player (NO), NO, week 15")
+
+
+# States
+
+
+@pytest.mark.parametrize("problem", ["missing", "broken", "html", "schema", "null", "incomplete"])
+def test_unusable_data_shows_a_message_and_no_results(page, server, datasets, problem):
+    server.body = {
+        "missing": None,
+        "broken": b'{"schema": 1, "calls": [',
+        "html": b"<!doctype html><p>Not found</p>",
+        "schema": json.dumps(datasets["no_locks"] | {"schema": 2}).encode(),
+        "null": b"null",
+        "incomplete": b'{"schema": 1}',
+    }[problem]
+    page.goto(server.url)
+    expect(page.locator("#status")).to_contain_text(ERROR)
+    for hidden in ("aside", "#groups", "#calls", "#badge"):
+        expect(page.locator(hidden)).to_be_hidden()
+    text = page.locator("body").inner_text()
+    assert "%" not in text and "Loading" not in text
+    expect(page.locator("#method")).to_be_visible()
+
+
+def test_loading(page, server, datasets):
+    server.serve_json(datasets["no_locks"])
+    held = []
+    page.route("**/data/scorecard.json", lambda route: held.append(route))
+    with page.expect_request("**/data/scorecard.json"):
+        page.goto(server.url)
+    expect(page.locator("#status")).to_have_text("Loading the scorecard…")
+    expect(page.locator("aside")).to_be_hidden()
+    held[0].continue_()
+    expect(page.locator("aside")).to_be_visible()
+    expect(page.locator("#status")).to_be_hidden()
+
+
+def test_no_locks_yet(open_page):
+    page = open_page("no_locks")
+    option = page.locator("option[value=locked-season]")
+    assert option.text_content() == "Season to date · Locked before kickoff (no games yet)"
+    assert option.is_disabled()
+
+
+def test_locked_week_with_no_players(open_page):
+    page = open_page("empty_lock")
+    choose(page, "locked-15")
+    seen = page.evaluate(READ_PAGE)
+    assert seen["correctPct"] == seen["basePct"] == seen["calledPct"] == "–"
+    assert seen["correctCount"] == "No graded calls yet"
+    assert "there are no calls to show" in seen["sheetEmpty"]
+    expect(page.locator("#signalEmpty")).to_be_visible()
+    expect(page.locator("#signal")).to_be_hidden()
+    assert "0%" not in page.locator("aside").inner_text()
+    expect(page.locator("#notes")).to_be_hidden()
+
+
+def test_other_record_with_no_players_is_not_mentioned(open_page, datasets):
+    data = copy.deepcopy(datasets["no_locks"])
+    data["locked_games"] = [{"week": WEEK, "game_id": GAME}]
+    page = open_page(data)
+    for view in ("backtest-season", "backtest-15"):
+        choose(page, view)
+        assert "counted separately" not in page.evaluate(READ_PAGE)["notes"]
+    choose(page, "locked-15")
+    assert "75 players in the backtest record" in page.evaluate(READ_PAGE)["notes"]
+
+
+def test_empty_filter(open_page):
+    page = open_page("no_locks")
+    choose(page, filter="pending")
+    expect(page.locator("#sheetEmpty")).to_have_text("No pending players in this view.")
+    expect(page.locator(".player")).to_have_count(0)
+    choose(page, filter="all")
+    expect(page.locator("#sheetEmpty")).to_be_hidden()
+
+
+# Phone, keyboard and color
+
+
+@pytest.mark.parametrize("width", [320, 360, 375, 390, 1280])
+@pytest.mark.parametrize("name", ["no_locks", "both", "pending"])
+def test_nothing_leaves_the_screen(open_page, page, width, name):
+    page.set_viewport_size({"width": width, "height": 844})
+    open_page(name)
+    for view in page.eval_on_selector_all(
+        "#view option:not(:disabled)", "all => all.slice(0, 4).map(o => o.value)"
+    ):
+        choose(page, view)
+        page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
+        outside = page.evaluate(
+            """() => [...document.querySelectorAll('body *')].filter((e) => {
+              const box = e.getBoundingClientRect();
+              return box.width && (box.left < 0 || box.right > innerWidth);
+            }).map((e) => e.outerHTML.slice(0, 80))"""
+        )
+        assert outside == []
+        # The big past-season number must not run into the words beside it.
+        assert page.evaluate(
+            """() => { const n = document.createRange(); n.selectNodeContents(pastPct);
+              return n.getBoundingClientRect().right <= pastText.getBoundingClientRect().left; }"""
+        )
+        # The table stays inside the page margins, level with the text above it.
+        table, text = (page.locator(s).bounding_box() for s in ("#signal", "#signalRecord"))
+        assert table["x"] >= text["x"]
+        assert table["x"] + table["width"] <= text["x"] + text["width"] + 0.5
+        # Some room to spare, because system fonts differ in width between phones.
+        narrowest = page.locator("#signal").evaluate(
+            """(t) => { t.style.width = 'min-content'; const { width } = t.getBoundingClientRect();
+              t.style.width = ''; return width; }"""
+        )
+        assert narrowest <= text["width"] - 8
+        rows = page.locator("#signal tr").all()
+        assert len(rows) > 1
+        for row in rows:
+            for cell in row.locator("th, td").all()[-2:]:
+                box = cell.bounding_box()
+                assert 0 <= box["x"] and box["x"] + box["width"] <= width
+                # Text wider than its cell would spill without moving the cell.
+                assert cell.evaluate("c => c.scrollWidth <= c.clientWidth")
+    if width < 700:
+        assert "Did not practice" in page.locator("#signalRows").inner_text()
+
+
+def test_keyboard_alone(open_page):
+    page = open_page("both")
+
+    def tab_to(selector):
+        for _ in range(60):
+            page.keyboard.press("Tab")
+            if page.evaluate("s => document.activeElement.matches(s)", selector):
+                return
+        raise AssertionError(f"Tab never reached {selector}")
+
+    tab_to("#view")
+    page.keyboard.press("ArrowDown")
+    assert page.input_value("#view") == "locked-season"
+    expect(page.locator("#view")).to_be_focused()
+    expect(page.locator("#headlineRecord")).to_contain_text(LOCKED)
+    expect(page.locator("#announce")).to_contain_text("Locked before kickoff, v2:")
+
+    tab_to("[data-version=v1]")
+    page.keyboard.press("Enter")
+    expect(page.locator("[data-version=v1]")).to_be_focused()
+    expect(page.locator("[data-version=v1]")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("[data-version=v2]")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#announce")).to_contain_text("Locked before kickoff, v1:")
+    expect(page.get_by_role("group", name="Rule version")).to_be_visible()
+
+    tab_to("[data-filter=miss]")
+    page.keyboard.press("Space")
+    expect(page.locator("[data-filter=miss]")).to_be_focused()
+    expect(page.locator("[data-filter=miss]")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#announce")).to_contain_text("Missed")
+    assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid"
+
+    tab_to("summary")
+    page.keyboard.press("Enter")
+    expect(page.locator("details[open]")).to_have_count(1)
+    expect(page.locator("summary").first).to_be_focused()
+
+
+CONTRAST = """() => {
+  const parts = (color) => color.match(/[\\d.]+/g).map(Number);
+  const light = (color) => {
+    const [r, g, b] = parts(color).slice(0, 3).map((c) => {
+      c /= 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const behind = (e) => {
+    const color = getComputedStyle(e).backgroundColor;
+    return (parts(color)[3] ?? 1) === 0 ? behind(e.parentElement) : color;
+  };
+  const found = [];
+  for (const e of document.querySelectorAll('body *')) {
+    const hasText = [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    if (!hasText || !e.checkVisibility() || e.matches('option')) continue;
+    const [a, b] = [light(getComputedStyle(e).color), light(behind(e))];
+    found.push([(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), e.outerHTML.slice(0, 80)]);
+  }
+  return found;
+}"""
+
+
+def test_colors_follow_the_system_and_stay_readable(open_page, page):
+    backgrounds = set()
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        open_page("both")
+        choose(page, "locked-15")
+        page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        show_all(page)
+        tags = page.eval_on_selector_all(".player .tag", "all => all.map(t => t.textContent)")
+        assert set(tags) == set(RESULT_TEXT.values())
+        backgrounds.add(page.evaluate("getComputedStyle(document.body).backgroundColor"))
+        found = page.evaluate(CONTRAST)
+        assert len(found) > 100
+        assert [f for f in found if f[0] < 4.5] == []
+    assert len(backgrounds) == 2
+
+
+# Clean, self-contained and correctly worded
+
+
+def test_no_errors_outside_requests_or_replaced_wording(open_page, page, server):
+    problems, requests = [], []
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.on("request", lambda r: requests.append(r.url))
+    open_page("both")
+    text = ""
+    for view in ("backtest-season", "backtest-15", "locked-15"):
+        for version in VERSIONS:
+            choose(page, view, version, "all")
+            show_all(page) if view != "backtest-season" else page.click("#more")
+            page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+            text += page.locator("body").inner_text()
+    assert problems == []
+    assert all(url.startswith((server.url, "data:")) for url in requests)
+
+    text += "".join((ROOT / "web" / f).read_text() for f in ("index.html", "app.js", "styles.css"))
+    text = " ".join(text.split()).lower()
+    for phrase in (
+        "agent correct", "an agent that", "claude:search", "played the week before",
+        "previous game", "dragged", "late scratch", "practice rest", "for veterans",
+        "likely", "every questionable or doubtful", "only locked weeks",
+        "not on the report", "tester", "freeze the evidence",
+    ):  # fmt: skip
+        assert phrase not in text
+    assert not re.search(r"\d+ snaps? · \d+%", text)
+    for wanted in (
+        "calls correct", "took a snap earlier this season", "can't prove what was known",
+        "only locked games can",
+        "built with a planner, builder and reviewer in claude code", "cc by 4.0",
+        "non-commercial; no betting features",
+    ):  # fmt: skip
+        assert wanted in text
+
+
+def test_committed_data_loads(page, server):
+    server.body = (ROOT / "web/data/scorecard.json").read_bytes()
+    page.goto(server.url)
+    expect(page.locator("aside")).to_be_visible()
+    expect(page.locator("#status")).to_be_hidden()
+    expect(page.locator(".player").first).to_be_visible()

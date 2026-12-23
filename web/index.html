@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snap Judgment | Who's really playing Sunday</title>
+<meta name="description" content="Pregame plays or sits calls for Questionable and Doubtful NFL players, graded against real snap counts.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Everything marked "needs-data" stays hidden until data/scorecard.json has loaded. -->
+<header>
+  <nav class="wrap" aria-label="Page">
+    <div class="brand"><span>SNAP</span> JUDGMENT</div>
+    <div class="navlinks">
+      <a class="needs-data" href="#groups" hidden>The signal</a>
+      <a class="needs-data" href="#calls" hidden>Call sheet</a>
+      <a href="#method">How it works</a>
+    </div>
+  </nav>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <p class="kicker">Who's really playing Sunday</p>
+      <p class="badge needs-data" id="badge" hidden></p>
+      <h1>Questionable.<br>Not unknowable.</h1>
+      <p class="lede">Snap Judgment turns injury reports and practice status into pregame calls, then grades every call against the real snap count.</p>
+    </div>
+
+    <p class="card" id="status" role="status">Loading the scorecard…</p>
+    <noscript><p class="card">This page needs JavaScript to show the scorecard.</p></noscript>
+
+    <aside class="card needs-data" aria-label="Scorecard" hidden>
+      <div class="past num">
+        <p class="record" id="pastLabel"></p>
+        <p class="past-main"><strong id="pastPct"></strong><span id="pastText"></span></p>
+        <p class="small" id="pastV1"></p>
+      </div>
+      <div class="controls">
+        <label>View<select id="view"></select></label>
+        <div class="control" role="group" aria-labelledby="versionLabel">
+          <span id="versionLabel">Rule version</span>
+          <div class="seg" id="versions">
+            <button type="button" data-version="v2" aria-pressed="false">v2</button>
+            <button type="button" data-version="v1" aria-pressed="false">v1</button>
+          </div>
+        </div>
+      </div>
+      <p class="record" id="headlineRecord"></p>
+      <div class="hm num">
+        <div><strong id="correctPct"></strong><span>Calls correct</span><small id="correctCount"></small></div>
+        <div><strong id="basePct"></strong><span>"Always plays" on the same players</span><small id="baseCount"></small></div>
+        <div><strong id="calledPct"></strong><span>Players given a call</span><small id="calledCount"></small><small id="pendingCount"></small></div>
+      </div>
+      <div class="small notes" id="notes"></div>
+    </aside>
+  </div>
+</div>
+
+<section id="groups" class="needs-data" hidden>
+  <div class="wrap">
+    <p class="kicker">01 / The signal</p>
+    <h2>What practice status actually tells you.</h2>
+    <p class="sub">How often Questionable and Doubtful players took at least one snap, by game status and last practice status.</p>
+    <p class="record" id="signalRecord"></p>
+    <table class="gt num" id="signal">
+      <thead>
+        <tr>
+          <th scope="col">Designation</th>
+          <th scope="col" class="wide">Last practice</th>
+          <th scope="col">Players</th>
+          <th scope="col">Played</th>
+          <th scope="col" class="wide share">Share played</th>
+          <th scope="col">v1 call</th>
+          <th scope="col">v2 call</th>
+        </tr>
+      </thead>
+      <tbody id="signalRows"></tbody>
+    </table>
+    <p class="empty" id="signalEmpty">No players in this view.</p>
+    <div class="card callout" id="whyV2Card">
+      <h3>Why v2 exists</h3>
+      <p class="small" id="whyV2"></p>
+    </div>
+  </div>
+</section>
+
+<section id="calls" class="needs-data" hidden>
+  <div class="wrap">
+    <p class="kicker">02 / The call sheet</p>
+    <h2>The players behind the score.</h2>
+    <p class="sub">Questionable or Doubtful players who took a snap earlier this season. Open a card to see the evidence.</p>
+    <p class="record" id="sheetRecord"></p>
+    <div class="filters" id="filters" role="group" aria-label="Filter players by result">
+      <button type="button" data-filter="all" aria-pressed="true">All (<span></span>)</button>
+      <button type="button" data-filter="correct" aria-pressed="false">Correct (<span></span>)</button>
+      <button type="button" data-filter="miss" aria-pressed="false">Missed (<span></span>)</button>
+      <button type="button" data-filter="no_call" aria-pressed="false">No call (<span></span>)</button>
+      <button type="button" data-filter="pending" aria-pressed="false">Pending (<span></span>)</button>
+    </div>
+    <p class="small" id="shownCount"></p>
+    <p class="small" id="leftOut"></p>
+    <p class="empty" id="sheetEmpty"></p>
+    <div class="rows" id="cards"></div>
+    <button type="button" class="more" id="more">Show more</button>
+  </div>
+</section>
+
+<section id="method">
+  <div class="wrap">
+    <p class="kicker">03 / Behind the calls</p>
+    <h2>Make the call before seeing the outcome.</h2>
+    <p class="sub">The call and the grade are separate steps. The rules never see snap counts.</p>
+    <div class="grid3">
+      <article class="card"><h3>Snapshot</h3><p class="small">Save a dated copy of the injury reports, schedules and snap counts.</p></article>
+      <article class="card"><h3>Call and lock</h3><p class="small">Apply the rules to each player's game status and last practice status. Calls count as locked only if they are saved in Git before kickoff.</p></article>
+      <article class="card"><h3>Score</h3><p class="small">Add the snap counts after the game and grade every call, including the misses.</p></article>
+    </div>
+    <div class="defs small">
+      <p><strong>The rules:</strong> v2 says "plays" for Questionable players with a full practice and "sits" for Doubtful players. It makes no call on anyone else. v1 also said "sits" for Questionable players who did not practice.</p>
+      <p><strong>Played</strong> means at least one snap on offense, defense or special teams.</p>
+      <p><strong>Who is included:</strong> Questionable or Doubtful players who took a snap earlier this season.</p>
+      <p><strong>"Always plays"</strong> is the baseline: what you would score by saying "plays" for every player who got a call.</p>
+      <p><strong>Backtest or locked:</strong> a backtest applies the rules to past weeks. Past files can't prove what was known before kickoff. Only locked games can. The two records are never added together.</p>
+      <p>Built with a Planner, Builder and Reviewer in Claude Code.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">Injury reports, snap counts, schedules and player IDs from <a href="https://github.com/nflverse/nflverse-data">nflverse</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)<span id="footerDate"></span>. Non-commercial; no betting features.</footer>
+
+<p class="sr-only" id="announce" role="status"></p>
+</body>
+</html>
