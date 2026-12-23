@@ -4,11 +4,55 @@
 last practice status to make a pregame call (plays, sits or no call), then grades every call
 against real snap counts.
 
-> In progress: see the [project plan](docs/PROJECT_PLAN.md).
+**[See the live scorecard](https://snap-judgment-site.amplify.app)** · [Project plan](docs/PROJECT_PLAN.md)
+
+![The Snap Judgment scorecard, showing backtest results for past seasons and 2026](docs/scorecard.png)
+
+## The rules
+
+A call uses two facts: the player's game status and his last practice status of the week.
+
+| Game status | Last practice | v1 | v2 (current) |
+| --- | --- | --- | --- |
+| Doubtful | Any | Sits | Sits |
+| Questionable | Full | Plays | Plays |
+| Questionable | Did not practice | Sits | No call |
+| Questionable | Limited or not listed | No call | No call |
+
+v2 drops v1's weakest rule. On 2022–2025 games, calling "sits" for Questionable players who did
+not practice was right 413 times out of 864 (48%), about a coin flip.
+
+## Results
+
+These are backtests: the rules applied to past weeks, not calls locked before kickoff. The
+baseline says "plays" for every player who got a call.
+
+| Weeks | Version | Calls correct | "Always plays" | Players given a call |
+| --- | --- | --- | --- | --- |
+| 2022–2025 | v2 | 86% (1,286 / 1,501) | 51% | 27% |
+| 2022–2025 | v1 | 72% (1,699 / 2,365) | 52% | 42% |
+| 2026, weeks 2–14 | v2 | 89% (233 / 263) | 68% | 30% |
+| 2026, weeks 2–14 | v1 | 76% (289 / 380) | 63% | 43% |
+| 2026, week 15 | v2 | 73% (16 / 22) | 59% | 29% |
+| 2026, week 15 | v1 | 65% (20 / 31) | 58% | 41% |
+
+v2 was chosen using 2026 weeks 2–14, so its score on those weeks is flattering. Run
+`uv run snap backtest` to reproduce the table.
+
+**Locked calls:** none yet. A locked call is saved and committed to Git before kickoff, and is
+reported separately from the backtest.
 
 ## Setup
 
-Needs [uv](https://docs.astral.sh/uv/). No keys or accounts.
+Needs [uv](https://docs.astral.sh/uv/) and Git. No keys or accounts.
+
+```bash
+git clone https://github.com/chrismc89/snap-judgment.git
+```
+
+```bash
+cd snap-judgment
+```
 
 ```bash
 uv sync
@@ -18,16 +62,12 @@ uv sync
 uv run snap backtest
 ```
 
-## Open the page
-
-The scorecard page is plain files in `web/`, with no build step. It needs a local server because
-browsers won't load its data from a file opened directly.
+To open the page on your own computer, start a local server, then go to <http://localhost:8000>.
+The page is plain files in `web/`, with no build step.
 
 ```bash
-python3 -m http.server -d web 8000
+uv run python -m http.server -d web 8000
 ```
-
-Then open <http://localhost:8000>.
 
 ## Commands
 
@@ -41,8 +81,47 @@ Then open <http://localhost:8000>.
 | `uv run snap fetch` | Saves a new dated snapshot of the data |
 | `uv run pytest` | Runs the tests; the page tests need `uv run playwright install chromium` once, and are skipped without it |
 
-## Data
+## How it was built
+
+Snap Judgment was built in [Claude Code](https://claude.com/claude-code) with a team of three
+agents. Chris approves each task before it is built, and every lock, merge and deploy.
+
+| Agent | Job |
+| --- | --- |
+| [Planner](.claude/agents/planner.md) | Turns the next piece of the plan into one small task with a success check |
+| [Builder](.claude/agents/builder.md) | Builds one approved task, with tests |
+| [Reviewer](.claude/agents/reviewer.md) | Checks the result against the task and the project rules; never edits files |
+
+The first version of the pipeline was built in the main Claude Code session, then checked by the
+Reviewer. The agent team handled the three tasks after that, in [`docs/tasks/`](docs/tasks/).
+
+**One example:** the [scorecard page task](docs/tasks/03-scorecard-page.md). The Reviewer failed the
+Builder's first version because it scrolled sideways on narrow phones and made a claim that wasn't
+true in every view. The Builder fixed both, and it passed the second review.
+
+[`CLAUDE.md`](CLAUDE.md) holds the rules every session follows. For example, the rules never
+see snap counts, and only the scoring code attaches results. The app itself has no agents.
+
+## Tools and dependencies
+
+- **Pipeline:** Python 3.13, uv, nflreadpy, Polars and Requests
+- **Page:** plain HTML, CSS and JavaScript, hosted on AWS Amplify
+- **Checks:** pytest, Playwright, Ruff and GitHub Actions
+
+## Known limitations
+
+- Only the last practice status of the week is available, not the day-by-day trend.
+- v2 makes no call on most players: 73% of those in scope in 2022–2025.
+- All of v2's advantage over the baseline comes from Doubtful players. On Questionable players its
+  only call is "plays", so it always ties the baseline.
+- One week has only about 20 v2 calls, so weekly results swing a lot.
+- Past seasons use final injury files, which may differ from what was known before kickoff.
+- Only Questionable and Doubtful players who took a snap earlier in the season are covered.
+- "Played" means at least one snap of any kind, including special teams, so a correct "plays" call
+  doesn't mean the player was useful in fantasy.
+
+## Data and credits
 
 Injury reports, snap counts, schedules and player IDs come from
 [nflverse](https://github.com/nflverse/nflverse-data) (CC BY 4.0), trimmed to the columns used
-here. Non-commercial; no betting features. "Played" means at least one snap of any kind.
+here. Non-commercial; no betting features.
