@@ -8,6 +8,7 @@ dependencies = ["nflreadpy>=0.2.0", "polars>=1.0", "requests>=2.33"]
 
 [project.scripts]
 snap = "snap_judgment.cli:main"
+snap-mcp = "snap_judgment.mcp_server:main"
 
 [dependency-groups]
 dev = [
@@ -15,6 +16,7 @@ dev = [
     "pytest-playwright>=0.7",
     "ruff>=0.9",
 ]
+mcp = ["mcp>=2.4,<3"]
 
 [build-system]
 requires = ["hatchling"]

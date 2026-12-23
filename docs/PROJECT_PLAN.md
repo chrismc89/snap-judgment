@@ -56,13 +56,13 @@ Three Claude Code subagents build the app in small steps; you approve each task 
 
 The task files and pull requests are the agent evidence for the README and the recording.
 
-`pr-review-toolkit` is optional for the Reviewer. No MCP servers are used.
+`pr-review-toolkit` is optional for the Reviewer. No MCP servers are used to build it.
 
 The app itself has no agents: it is a scripted data pipeline plus versioned rules, which keeps every claim easy to demonstrate.
 
 ## Tech stack
 
-Python prepares the data, a static page displays it, and a JSON file is the only thing between them. There is no server, database, login or API key.
+Python prepares the data, a static page displays it, and a JSON file is the only thing between them. The page needs no server, database, login or API key. An optional MCP server runs on the user's own computer and lets Claude read the same JSON file.
 
 | Layer | Choice | Why |
 | --- | --- | --- |
@@ -102,6 +102,7 @@ src/snap_judgment/
   score.py             grade calls, compute the baseline
   export.py            write the page's JSON
   cli.py               the commands below
+  mcp_server.py        optional: lets Claude read the page's JSON
 data/locked/           one folder per lock: calls, injury report, metadata
 data/snapshots/        dated copies of the data that backtests and tests use
 tests/                 unit, leakage and browser tests
@@ -118,6 +119,7 @@ web/                   index.html, app.js, styles.css, data/scorecard.json
 | `uv run snap lock --week 16` | Previews calls for games that are ready; `--write` saves them, with `--game ID [ID ...]` for chosen games or `--all-ready` for every ready game |
 | `uv run snap score --week 16` | Grades locked calls once snap counts arrive |
 | `uv run snap export` | Rebuilds the page's data |
+| `uv run --locked --group mcp snap-mcp` | Runs the optional read-only MCP server |
 | `uv run pytest` | Runs all tests |
 
 **Key design decisions**
@@ -234,7 +236,7 @@ If a rule doesn't beat the baseline, drop it and say so in the README; judges wi
 - **Lock before scoring:** calls for a game are saved, committed and pushed before its kickoff; snap counts are joined only afterward. A missed game goes in the backtest record, never the locked one.
 - **No future data:** tests check that the rules never receive snap data, that player scope uses only earlier weeks, and that no locked call has a lock time after kickoff.
 - **Every number from the data:** the Reviewer rejects hard-coded results in the page.
-- **Keys out of Git:** the app uses none; `.env` stays in `.gitignore`. No MCP servers are used.
+- **Keys out of Git:** the app uses none; `.env` stays in `.gitignore`. No MCP servers are used to build it.
 - **You approve:** no merge, deploy or published call sheet without your review.
 - **No betting features:** no odds, no wagering advice.
 

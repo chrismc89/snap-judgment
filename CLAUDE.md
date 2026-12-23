@@ -5,13 +5,14 @@ counts. The plan is `docs/PROJECT_PLAN.md`; the page design is `docs/design/show
 
 ## Commands
 
-- `uv sync`: install
+- `uv sync`: install; `uv sync --group mcp` adds the optional MCP server
 - `uv run snap backtest`: grade past weeks from the newest snapshot
 - `uv run snap lock --week N`: preview calls; `--game ID [ID ...]` limits it to those games. To save,
   add `--write` with either `--game` or `--all-ready`
 - `uv run snap score --week N`: grade a week
 - `uv run snap export`: write `web/data/scorecard.json` from the newest committed snapshot
 - `uv run snap fetch`: save a new dated snapshot
+- `uv run --locked --group mcp snap-mcp`: the read-only MCP server for asking Claude, over stdio
 - `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .`
 
 ## Rules that must hold
