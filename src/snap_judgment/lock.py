@@ -13,7 +13,7 @@ from pathlib import Path
 
 import polars as pl
 
-from .join import EASTERN, build_calls, games, unmatched
+from .join import EASTERN, build_calls, games, leave_out_unmatched
 from .load import Tables
 from .rules import CURRENT
 
@@ -28,10 +28,14 @@ CALL_SHEET = {
 }  # fmt: skip
 
 
+class ShallowClone(RuntimeError):
+    """Git history is cut short, so commit times and counts can't be trusted."""
+
+
 @dataclass(frozen=True)
 class GameStatus:
     game_id: str
-    kickoff: datetime
+    kickoff: datetime | None
     ready: bool
     reason: str
 
@@ -45,6 +49,7 @@ class Plan:
     games: list[GameStatus]
     calls: pl.DataFrame
     injuries: pl.DataFrame
+    left_out: list[dict]
     warnings: list[str]
 
     @property
@@ -79,9 +84,13 @@ def plan_lock(
     now: datetime,
     source_updated_at: datetime,
     allow_empty: frozenset[str] = frozenset(),
+    only: frozenset[str] = frozenset(),
     root: Path = LOCK_ROOT,
 ) -> Plan:
-    """Decide which games can be locked now, and build their calls. Writes nothing."""
+    """Decide which games can be locked now, and build their calls. Writes nothing.
+
+    `only` limits the plan to those game IDs; empty means the whole week.
+    """
     this_week = (pl.col("season") == season) & (pl.col("week") == week)
     injuries = tables.injuries.filter(this_week & (pl.col("game_type") == "REG"))
     designated_teams = set(injuries.filter(pl.col("report_status").is_not_null())["team"])
@@ -90,7 +99,10 @@ def plan_lock(
 
     statuses = []
     schedule = games(tables.schedules)
-    for g in schedule.filter(this_week).sort("kickoff", "game_id").iter_rows(named=True):
+    listed = schedule.filter(this_week).sort("kickoff", "game_id", nulls_last=True)
+    if only:
+        listed = listed.filter(pl.col("game_id").is_in(list(only)))
+    for g in listed.iter_rows(named=True):
         empty = [
             t
             for t in (g["away_team"], g["home_team"])
@@ -98,6 +110,8 @@ def plan_lock(
         ]
         if g["game_id"] in already:
             reason = "already locked"
+        elif g["kickoff"] is None:
+            reason = "no kickoff time yet"
         elif g["kickoff"] <= now:
             reason = "already kicked off"
         elif source_updated_at < report_due(g["kickoff"]):
@@ -116,17 +130,15 @@ def plan_lock(
         warnings.append(f"no snap counts yet for earlier games: {', '.join(gaps)}")
 
     # One unknown player must not block a whole slate: leave him out and report it.
-    lost = unmatched(
-        injuries.filter(pl.col("report_status").is_in(["Questionable", "Doubtful"])),
-        tables.players,
-    )
+    usable, lost = leave_out_unmatched(replace(tables, injuries=injuries))
+    lost = lost.filter(pl.col("game_id").is_in(listed["game_id"].to_list()))
     if lost.height:
-        warnings.append(f"left out, no snap-count ID: {', '.join(lost['full_name'])}")
-    usable = replace(tables, injuries=injuries.join(lost, on="gsis_id", how="anti"))
+        warnings.append(f"left out, no snap-count ID: {', '.join(lost['name'])}")
 
     ready_ids = [s.game_id for s in statuses if s.ready]
+    left_out = lost.filter(pl.col("game_id").is_in(ready_ids)).to_dicts()
     calls = build_calls(usable).filter(this_week & pl.col("game_id").is_in(ready_ids))
-    return Plan(season, week, now, source_updated_at, statuses, calls, injuries, warnings)
+    return Plan(season, week, now, source_updated_at, statuses, calls, injuries, left_out, warnings)
 
 
 def write_lock(plan: Plan, root: Path = LOCK_ROOT) -> Path:
@@ -151,6 +163,7 @@ def write_lock(plan: Plan, root: Path = LOCK_ROOT) -> Path:
             {"game_id": g.game_id, "kickoff": g.kickoff.astimezone(UTC).isoformat()}
             for g in plan.ready
         ],
+        "left_out": plan.left_out,
         "warnings": plan.warnings,
         "sha256": {
             f: hashlib.sha256((folder / f).read_bytes()).hexdigest()
@@ -175,26 +188,56 @@ def committed_at(folder: Path) -> datetime | None:
     return datetime.fromisoformat(commits[0]) if len(commits) == 1 else None
 
 
-def read_verified(
-    schedules: pl.DataFrame, season: int, week: int, root: Path = LOCK_ROOT
-) -> tuple[pl.DataFrame | None, set[str], list[str]]:
-    """Return locked calls that hold up, the games they cover, and why any others don't."""
+def _verified_folders(
+    schedules: pl.DataFrame, season: int, week: int, root: Path
+) -> tuple[list[tuple[Path, dict, set[str]]], list[str]]:
+    """Each lock folder that holds up, its metadata and the games it counts for; and problems."""
+    folders = lock_folders(root, season, week)
+    if folders and _git(folders[0], "rev-parse", "--is-shallow-repository") == "true":
+        raise ShallowClone(
+            "This is a shallow clone, so locks can't be checked against Git history. "
+            "Run `git fetch --unshallow` and try again."
+        )
     current = {g["game_id"]: g["kickoff"] for g in games(schedules).iter_rows(named=True)}
-    frames, good, problems = [], set(), []
-    for folder in lock_folders(root, season, week):
+    counted, good, problems = [], set(), []
+    for folder in folders:
         meta = json.loads((folder / "meta.json").read_text())
         when = committed_at(folder)
         if when is None:
             problems.append(f"{folder.name}: not committed, or changed after its first commit")
             continue
         ids = {g["game_id"] for g in meta["games"]} - good
-        late = {i for i in ids if i not in current or when >= current[i]}
+        unknown = {i for i in ids if current.get(i) is None}
+        late = {i for i in ids - unknown if when >= current[i]}
+        problems += [
+            f"{folder.name}: {i} has no kickoff time in the current schedule"
+            for i in sorted(unknown)
+        ]
         problems += [f"{folder.name}: {i} was committed after kickoff" for i in sorted(late)]
-        ids -= late
+        ids -= unknown | late
         good |= ids
-        frames.append(
-            pl.read_csv(folder / "calls.csv", schema=CALL_SHEET).filter(
-                pl.col("game_id").is_in(list(ids))
-            )
+        counted.append((folder, meta, ids))
+    return counted, problems
+
+
+def read_verified(
+    schedules: pl.DataFrame, season: int, week: int, root: Path = LOCK_ROOT
+) -> tuple[pl.DataFrame | None, set[str], list[str]]:
+    """Return locked calls that hold up, the games they cover, and why any others don't."""
+    counted, problems = _verified_folders(schedules, season, week, root)
+    frames = [
+        pl.read_csv(folder / "calls.csv", schema=CALL_SHEET).filter(
+            pl.col("game_id").is_in(list(ids))
         )
+        for folder, _, ids in counted
+    ]
+    good = {i for _, _, ids in counted for i in ids}
     return (pl.concat(frames) if frames else None), good, problems
+
+
+def read_left_out(
+    schedules: pl.DataFrame, season: int, week: int, root: Path = LOCK_ROOT
+) -> list[dict]:
+    """Players left out of the locks that count, each from the folder that covers his game."""
+    counted, _ = _verified_folders(schedules, season, week, root)
+    return [p for _, meta, ids in counted for p in meta["left_out"] if p["game_id"] in ids]

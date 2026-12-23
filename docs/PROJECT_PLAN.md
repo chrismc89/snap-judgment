@@ -93,7 +93,7 @@ nflverse files ─> snapshot ─> join ─> rules (v1, v2) ─> lock ─> score 
 ```text
 .claude/agents/        planner.md, builder.md, reviewer.md
 CLAUDE.md              project rules, commands, definition of done
-docs/                  this plan, tasks/
+docs/                  this plan, design/showcase.html, tasks/
 src/snap_judgment/
   load.py              download files, save snapshots
   join.py              IDs, games, player scope
@@ -105,7 +105,7 @@ src/snap_judgment/
 data/locked/           one folder per lock: calls, injury report, metadata
 data/snapshots/        dated copies of the data that backtests and tests use
 tests/                 unit, leakage and browser tests
-web/                 docs/                  this plan, design/showcase.html, tasks/, styles.css, data/scorecard.json
+web/                   index.html, app.js, styles.css, data/scorecard.json
 ```
 
 **Commands**
@@ -115,14 +115,14 @@ web/                 docs/                  this plan, design/showcase.html, tas
 | `uv sync` | Installs everything |
 | `uv run snap backtest --seasons 2022-2026` | Scores past weeks |
 | `uv run snap fetch` | Saves a dated snapshot of the data |
-| `uv run snap lock --week 16` | Previews calls for games that are ready; `--write` saves them |
+| `uv run snap lock --week 16` | Previews calls for games that are ready; `--write` saves them, with `--game ID [ID ...]` for chosen games or `--all-ready` for every ready game |
 | `uv run snap score --week 16` | Grades locked calls once snap counts arrive |
 | `uv run snap export` | Rebuilds the page's data |
 | `uv run pytest` | Runs all tests |
 
 **Key design decisions**
 
-1. **Join path.** Injuries use `gsis_id` and snap counts use `pfr_player_id`; `players` maps one to the other. On Dec 23 every 2026 ID matched. Any unmatched ID stops the run.
+1. **Join path.** Injuries use `gsis_id` and snap counts use `pfr_player_id`; `players` maps one to the other. On Dec 23 every 2026 ID matched. An unmatched ID stops a backtest, while a lock or score leaves the player out and names him.
 2. **Played.** At least one offense, defense or special-teams snap. No snap row means the player did not play, but only once that game's snap counts exist. Until then the call shows "pending".
 3. **Rules are pure functions.** Status and practice in, call out. They never receive snap counts, so they can't use the answer. A missing practice status on a Questionable player gives "no call".
 4. **Locks are per game.** Each call sheet row stores the game, kickoff time, lock time, rule version and evidence. The lock command refuses games that have started and never overwrites an earlier call. It also refuses a game until nflverse has refreshed after the final report was due: 6 pm ET the day before, or two days before for Sunday and Monday games. A team listing nobody must be confirmed by hand.

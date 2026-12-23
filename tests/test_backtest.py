@@ -81,6 +81,36 @@ def test_unmatched_player_stops_the_run(tables, calls):
         build_calls(replace(tables, players=players))
 
 
+@pytest.mark.parametrize("name", ["No Id", None])
+def test_player_with_a_null_id_stops_the_run(tables, name):
+    bad = tables.injuries.filter(pl.col("report_status") == "Questionable").head(1)
+    bad = bad.with_columns(gsis_id=pl.lit(None, pl.String), full_name=pl.lit(name, pl.String))
+    with pytest.raises(UnmatchedPlayers, match=name or "unnamed player"):
+        build_calls(replace(tables, injuries=pl.concat([tables.injuries, bad])))
+
+
+def test_missing_kickoffs_do_not_change_results(tables, scored):
+    blank = pl.when(pl.col("week") >= 14).then(None).otherwise(pl.col("gametime"))
+    changed = replace(tables, schedules=tables.schedules.with_columns(gametime=blank))
+    again = attach_outcomes(build_calls(changed), changed)
+    for version in ("v1", "v2"):
+        assert summarize(again, version) == summarize(scored, version)
+
+
+def test_player_without_an_id_mapping_is_pending_until_it_returns(tables, calls, scored):
+    row = scored.filter((pl.col("v2") == "plays") & pl.col("played")).row(0, named=True)
+    him = pl.col("gsis_id") == row["gsis_id"]
+    for players in (
+        tables.players.filter(~him),
+        tables.players.with_columns(pfr_id=pl.when(~him).then(pl.col("pfr_id"))),
+    ):
+        again = attach_outcomes(calls, replace(tables, players=players))
+        assert again.filter(him)["played"].is_null().all()
+        assert again.filter(him)["snaps"].is_null().all()
+        assert again.filter(~him).equals(scored.filter(~him))
+    assert attach_outcomes(calls, tables).equals(scored)
+
+
 def test_snapshot_has_no_betting_data(tables):
     for column in tables.schedules.columns:
         assert not any(word in column for word in ("line", "odds", "spread", "total"))

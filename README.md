@@ -24,7 +24,8 @@ uv run snap backtest
 | Command | What it does |
 | --- | --- |
 | `uv run snap backtest` | Grades past weeks from the saved snapshot; works offline |
-| `uv run snap lock --week 16` | Previews calls for games that haven't started; `--write` saves them |
+| `uv run snap lock --week 16` | Previews calls for games that haven't started; `--game ID [ID ...]` limits it to those games |
+| `uv run snap lock --week 16 --write --all-ready` | Saves calls for every ready game; use `--game ID [ID ...]` instead to save only those |
 | `uv run snap score --week 16` | Grades a week against current snap counts |
 | `uv run snap fetch` | Saves a new dated snapshot of the data |
 | `uv run pytest` | Runs the tests |

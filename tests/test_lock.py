@@ -23,30 +23,12 @@ SUNDAY_10AM = et("2026-12-20T10:00")
 SUNDAY_2AM = et("2026-12-20T02:00")
 
 
-@pytest.fixture(scope="session")
-def season(tables):
-    """2026 only, with week 15 snap counts removed as they would be before the games."""
-    this = pl.col("season") == 2026
-    return replace(
-        tables,
-        injuries=tables.injuries.filter(this),
-        schedules=tables.schedules.filter(this),
-        snaps=tables.snaps.filter(this & (pl.col("week") < WEEK)),
-    )
-
-
 def plan(season, tmp_path, now=SUNDAY_10AM, updated=SUNDAY_2AM, **kw):
     return lock.plan_lock(season, 2026, WEEK, now, updated, root=tmp_path, **kw)
 
 
 def reasons(p):
     return {g.game_id: g.reason for g in p.games}
-
-
-@pytest.fixture
-def repo(tmp_path):
-    subprocess.run(["git", "init", "-q", tmp_path], check=True)
-    return tmp_path
 
 
 def commit(repo, when):
@@ -201,3 +183,93 @@ def test_metadata_records_the_evidence(season, tmp_path):
     assert meta["rule_version"] == "v2"
     assert meta["locked_at"] < min(g["kickoff"] for g in meta["games"])
     assert set(meta["sha256"]) == {"calls.csv", "injuries.csv"}
+
+
+def without_kickoff(tables, game, gametime=None):
+    this = pl.col("game_id") == game
+    time = pl.when(this).then(pl.lit(gametime, pl.String)).otherwise(pl.col("gametime"))
+    return replace(tables, schedules=tables.schedules.with_columns(gametime=time))
+
+
+@pytest.mark.parametrize("name", ["No Id", None, " "])
+def test_null_id_players_are_left_out_without_blocking_the_slate(season, tmp_path, name):
+    normal = plan(season, tmp_path)
+    row = season.injuries.filter(
+        (pl.col("week") == WEEK) & (pl.col("team") == "NO") & pl.col("report_status").is_not_null()
+    ).head(1)
+    bad = row.with_columns(
+        gsis_id=pl.lit(None, pl.String),
+        full_name=pl.lit(name, pl.String),
+        report_status=pl.lit("Questionable"),
+    )
+    p = plan(replace(season, injuries=pl.concat([season.injuries, bad, bad])), tmp_path)
+    label = "No Id" if name == "No Id" else "unnamed player (NO)"
+    assert p.warnings == [f"left out, no snap-count ID: {label}, {label}"]
+    assert p.ready == normal.ready
+    assert p.calls.equals(normal.calls)
+    expected = {
+        "game_id": "2026_15_NO_TB", "gsis_id": None, "name": label, "team": "NO",
+        "status": "Questionable", "reason": "no snap-count ID",
+    }  # fmt: skip
+    folder = lock.write_lock(p, tmp_path)
+    assert json.loads((folder / "meta.json").read_text())["left_out"] == [expected] * 2
+
+
+@pytest.mark.parametrize("gametime", [None, "", " "])
+def test_game_without_a_kickoff_time_is_listed_last_as_not_ready(season, tmp_path, gametime):
+    normal = plan(season, tmp_path)
+    p = plan(without_kickoff(season, "2026_15_NO_TB", gametime), tmp_path)
+    assert p.games[-1] == lock.GameStatus("2026_15_NO_TB", None, False, "no kickoff time yet")
+    assert {g.game_id for g in normal.ready} - {g.game_id for g in p.ready} == {"2026_15_NO_TB"}
+
+
+def test_missing_kickoff_in_another_week_changes_nothing(season, tmp_path):
+    normal = plan(season, tmp_path)
+    for game in ("2026_14_PIT_JAX", "2026_17_KC_LAC"):
+        p = plan(without_kickoff(season, game), tmp_path)
+        assert (p.games, p.warnings) == (normal.games, normal.warnings)
+        assert p.calls.equals(normal.calls)
+
+
+def test_locked_game_that_loses_its_kickoff_time_does_not_verify(season, tables, repo):
+    lock.write_lock(plan(season, repo), repo)
+    commit(repo, SUNDAY_10AM)
+    changed = without_kickoff(tables, "2026_15_NO_TB").schedules
+    locked, verified, problems = lock.read_verified(changed, 2026, WEEK, repo)
+    assert "2026_15_NO_TB" not in verified
+    assert "2026_15_NE_KC" in verified
+    assert "2026_15_NO_TB" not in locked["game_id"]
+    assert len(problems) == 1
+    assert "2026_15_NO_TB has no kickoff time" in problems[0]
+
+
+def test_left_out_lists_only_players_in_the_locked_games(season, calls, tmp_path):
+    ids = [
+        calls.filter(pl.col("game_id") == g)["gsis_id"][0]
+        for g in ("2026_15_NO_TB", "2026_15_NE_KC")
+    ]
+    changed = replace(season, players=season.players.filter(~pl.col("gsis_id").is_in(ids)))
+    both = plan(changed, tmp_path)
+    assert {r["gsis_id"] for r in both.left_out} == set(ids)
+    one = plan(changed, tmp_path, only=frozenset({"2026_15_NO_TB"}))
+    assert [r["gsis_id"] for r in one.left_out] == ids[:1]
+    # Not ready, so not in the lock, but still worth a warning.
+    late = plan(changed, tmp_path, now=et("2026-12-20T13:00"))
+    assert ids[0] not in {r["gsis_id"] for r in late.left_out}
+    assert late.warnings == both.warnings
+
+
+@pytest.mark.parametrize("first_is_missing_him", [True, False])
+def test_left_out_comes_from_the_folder_whose_calls_count(
+    season, tables, calls, repo, first_is_missing_him
+):
+    """Two branches can each lock the same game; only the earlier folder counts."""
+    him = calls.filter(pl.col("game_id") == "2026_15_NO_TB")["gsis_id"][0]
+    without = replace(season, players=season.players.filter(pl.col("gsis_id") != him))
+    order = [without, season] if first_is_missing_him else [season, without]
+    plans = [plan(t, repo, now=SUNDAY_10AM + timedelta(minutes=i)) for i, t in enumerate(order)]
+    for p in plans:
+        lock.write_lock(p, repo)
+    commit(repo, SUNDAY_10AM + timedelta(minutes=2))
+    left_out = lock.read_left_out(tables.schedules, 2026, WEEK, repo)
+    assert [r["gsis_id"] for r in left_out] == ([him] if first_is_missing_him else [])

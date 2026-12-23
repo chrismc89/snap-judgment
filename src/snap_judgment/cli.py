@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import polars as pl
 
 from . import load, lock
-from .join import EASTERN, build_calls
+from .join import EASTERN, build_calls, leave_out_unmatched, unmatched
 from .rules import CURRENT, VERSIONS
 from .score import attach_outcomes, summarize
 
@@ -66,27 +66,39 @@ def cmd_backtest(args: argparse.Namespace) -> None:
 
 
 def cmd_lock(args: argparse.Namespace) -> None:
+    if args.write and not (args.game or args.all_ready):
+        sys.exit(
+            "--write needs --game ID [ID ...] or --all-ready, so nothing is saved by accident."
+        )
     # Read the timestamp before the data, so it can only understate how fresh the data is.
     updated = load.injuries_updated_at(SEASON)
     tables = load.fetch([SEASON])
     plan = lock.plan_lock(
-        tables, SEASON, args.week, datetime.now(UTC), updated, frozenset(args.allow_empty)
-    )
+        tables, SEASON, args.week, datetime.now(UTC), updated,
+        allow_empty=frozenset(args.allow_empty), only=frozenset(args.game),
+    )  # fmt: skip
+    unknown = set(args.game) - {g.game_id for g in plan.games}
+    if unknown:
+        sys.exit(f"Not a week {args.week} game: {', '.join(sorted(unknown))}. Nothing saved.")
     print(f"Injury data updated {updated.astimezone(EASTERN):%a %b %d %H:%M} ET\n")
     for g in plan.games:
         calls = plan.calls.filter(pl.col("game_id") == g.game_id)
         made = calls.filter(pl.col(CURRENT) != "no_call").height
         detail = f"ready: {calls.height} players, {made} calls" if g.ready else g.reason
-        print(f"  {g.kickoff:%a %b %d %H:%M} ET  {g.game_id:<17} {detail}")
+        when = f"{g.kickoff:%a %b %d %H:%M} ET" if g.kickoff else "time not set"
+        print(f"  {when:<19}  {g.game_id:<17} {detail}")
     for r in plan.calls.filter(pl.col(CURRENT) != "no_call").iter_rows(named=True):
         why = f"{r['status']}, practice: {r['practice'] or 'none listed'}"
         print(f"    {r[CURRENT]:<6} {r['name']} ({r['position']}, {r['team']}): {why}")
     for w in plan.warnings:
         print(f"  WARNING: {w}")
+    blocked = [f"{g.game_id} ({g.reason})" for g in plan.games if not g.ready]
+    if args.game and blocked:
+        sys.exit(f"\nNot ready: {', '.join(blocked)}. Nothing saved.")
     if not plan.ready:
         print("\nNothing to lock.")
     elif not args.write:
-        print("\nPreview only. Run again with --write to save these calls.")
+        print("\nPreview only. To save, add --write with --game ID [ID ...] or --all-ready.")
     else:
         # Take the time again: the download may have run past a kickoff.
         plan = replace(plan, now=datetime.now(UTC))
@@ -97,6 +109,11 @@ def cmd_lock(args: argparse.Namespace) -> None:
         print(f'  git add {folder} && git commit -m "Lock week {args.week} calls" && git push')
 
 
+def show_ungraded(rows: list[dict], why: str) -> None:
+    for r in rows:
+        print(f"  {r['name']} ({r['team']}, {r['game_id']}): {why}")
+
+
 def cmd_score(args: argparse.Namespace) -> None:
     tables = load.fetch([SEASON])
     locked, verified, problems = lock.read_verified(tables.schedules, SEASON, args.week)
@@ -104,11 +121,19 @@ def cmd_score(args: argparse.Namespace) -> None:
         print(f"WARNING: {p}")
     if verified:
         show(f"Week {args.week} LOCKED", attach_outcomes(locked, tables))
-    rest = build_calls(tables).filter(
-        (pl.col("week") == args.week) & ~pl.col("game_id").is_in(list(verified))
-    )
+        left_out = lock.read_left_out(tables.schedules, SEASON, args.week)
+        show_ungraded(left_out, "left out of the lock, not graded")
+        no_id = unmatched(locked, tables.players).to_dicts()
+        show_ungraded(no_id, "no snap-count ID in the current data, pending")
+
+    # This week only, so a bad row in another week can't stop the score.
+    this_week = (pl.col("season") == SEASON) & (pl.col("week") == args.week)
+    unlocked = ~pl.col("game_id").is_in(list(verified))
+    usable, lost = leave_out_unmatched(replace(tables, injuries=tables.injuries.filter(this_week)))
+    rest = build_calls(usable).filter(unlocked)
     if rest.height:
         show(f"Week {args.week} backtest", attach_outcomes(rest, tables))
+    show_ungraded(lost.filter(unlocked).to_dicts(), "no snap-count ID, not graded")
     if not verified and not rest.height:
         print(f"No calls for week {args.week} yet.")
 
@@ -128,6 +153,11 @@ def main() -> None:
     p = sub.add_parser("lock", help="preview or save calls for games that have not kicked off")
     p.add_argument("--week", type=int, required=True)
     p.add_argument("--write", action="store_true", help="save the calls (default: preview)")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument(
+        "--game", nargs="+", action="extend", default=[], metavar="ID", help="only these games"
+    )
+    which.add_argument("--all-ready", action="store_true", help="every game that is ready")
     p.add_argument(
         "--allow-empty", nargs="*", default=[], metavar="TEAM",
         help="teams confirmed to have no Out, Doubtful or Questionable players",
@@ -139,4 +169,7 @@ def main() -> None:
     p.set_defaults(func=cmd_score)
 
     args = parser.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except lock.ShallowClone as error:
+        sys.exit(str(error))

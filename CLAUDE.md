@@ -7,7 +7,8 @@ counts. The plan is `docs/PROJECT_PLAN.md`; the page design is `docs/design/show
 
 - `uv sync`: install
 - `uv run snap backtest`: grade past weeks from the newest snapshot
-- `uv run snap lock --week N`: preview calls; add `--write` to save them
+- `uv run snap lock --week N`: preview calls; `--game ID [ID ...]` limits it to those games. To save,
+  add `--write` with either `--game` or `--all-ready`
 - `uv run snap score --week N`: grade a week
 - `uv run snap fetch`: save a new dated snapshot
 - `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .`

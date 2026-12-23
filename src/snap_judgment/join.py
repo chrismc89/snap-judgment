@@ -1,5 +1,6 @@
 """Line injury rows up with games and player history. No outcomes are attached here."""
 
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -21,12 +22,15 @@ class UnmatchedPlayers(RuntimeError):
     """A designated player has no snap-count ID, so his outcome could not be looked up."""
 
 
-def kickoff(gameday: str, gametime: str) -> datetime:
+def kickoff(gameday: str | None, gametime: str | None) -> datetime | None:
+    """Kickoff in Eastern time; None while the date or time is unset."""
+    if not (gameday or "").strip() or not (gametime or "").strip():
+        return None
     return datetime.fromisoformat(f"{gameday}T{gametime}").replace(tzinfo=EASTERN)
 
 
 def games(schedules: pl.DataFrame) -> pl.DataFrame:
-    """Regular-season games with a timezone-aware kickoff."""
+    """Regular-season games with a timezone-aware kickoff, null if not set yet."""
     return schedules.filter(pl.col("game_type") == "REG").with_columns(
         kickoff=pl.struct("gameday", "gametime").map_elements(
             lambda g: kickoff(g["gameday"], g["gametime"]),
@@ -78,14 +82,36 @@ def designated(tables: Tables) -> pl.DataFrame:
         .join(team_games(tables.schedules), on=["season", "week", "team"], how="inner")
     )
     # A player who changed teams midweek can appear twice. Use a stable order so the
-    # surviving row never depends on file order.
-    return rows.sort("season", "week", "gsis_id", "team").unique(
-        ["season", "week", "gsis_id"], keep="first", maintain_order=True
+    # surviving row never depends on file order. Rows without an ID may be different players.
+    return rows.sort("season", "week", "gsis_id", "team").filter(
+        pl.col("gsis_id").is_null() | pl.struct("season", "week", "gsis_id").is_first_distinct()
     )
 
 
 def unmatched(rows: pl.DataFrame, players: pl.DataFrame) -> pl.DataFrame:
     return rows.join(players.drop_nulls(), on="gsis_id", how="anti")
+
+
+def player_name() -> pl.Expr:
+    name = pl.col("full_name")
+    return (
+        pl.when(name.str.strip_chars() != "")
+        .then(name)
+        .otherwise(pl.format("unnamed player ({})", pl.col("team").fill_null("no team")))
+    )
+
+
+def leave_out_unmatched(tables: Tables) -> tuple[Tables, pl.DataFrame]:
+    """Drop players with no snap-count ID, and list the designated ones who were dropped.
+
+    For locks and scores, where one bad row must not block a whole slate.
+    """
+    left_out = unmatched(designated(tables), tables.players).select(
+        "game_id", "gsis_id", name=player_name(), team="team", status="report_status",
+        reason=pl.lit("no snap-count ID"),
+    )  # fmt: skip
+    known = tables.injuries.join(tables.players.drop_nulls(), on="gsis_id", how="semi")
+    return replace(tables, injuries=known), left_out
 
 
 def build_calls(tables: Tables) -> pl.DataFrame:
@@ -96,7 +122,7 @@ def build_calls(tables: Tables) -> pl.DataFrame:
     rows = designated(tables)
     missing = unmatched(rows, tables.players)
     if missing.height:
-        names = ", ".join(missing["full_name"].unique().sort().to_list())
+        names = ", ".join(missing.select(player_name()).to_series().unique().sort())
         raise UnmatchedPlayers(f"{missing.height} designated rows have no snap-count ID: {names}")
 
     history = (

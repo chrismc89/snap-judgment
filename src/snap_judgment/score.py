@@ -10,7 +10,8 @@ CORRECT, MISS, PENDING = "correct", "miss", "pending"
 
 
 def attach_outcomes(calls: pl.DataFrame, tables: Tables) -> pl.DataFrame:
-    """Add snaps and `played`. Both stay null until the game's snap counts exist."""
+    """Add snaps and `played`. Both stay null until the game's snap counts exist, and for a
+    player with no snap-count ID, whose snaps can't be looked up."""
     outcomes = appearances(tables).select(
         "game_id", "gsis_id", "snaps", "offense_snaps", "offense_pct",
         "defense_snaps", "defense_pct", "st_snaps",
@@ -22,7 +23,8 @@ def attach_outcomes(calls: pl.DataFrame, tables: Tables) -> pl.DataFrame:
         .filter(pl.col("team") == 2)["game_id"]
         .to_list()
     )
-    finished = pl.col("game_id").is_in(done)
+    known = tables.players.drop_nulls()["gsis_id"].to_list()
+    finished = pl.col("game_id").is_in(done) & pl.col("gsis_id").is_in(known)
     return calls.join(outcomes, on=["game_id", "gsis_id"], how="left").with_columns(
         snaps=pl.when(finished).then(pl.col("snaps").fill_null(0)),
         played=pl.when(finished).then(pl.col("snaps").fill_null(0) > 0),
