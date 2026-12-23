@@ -28,6 +28,9 @@ counts. The plan is `docs/PROJECT_PLAN.md`; the page design is `docs/design/show
 ## How work happens
 
 Planner, Builder and Reviewer are in `.claude/agents/`. Chris approves each task before it is
-built and each change before it merges, and approves every `lock --write`, push and deploy.
+built, and approves every `lock --write`, merge to `main` and deploy.
+
+The main session may push the working branch without asking. It never pushes to `main`, and never
+commits a lock Chris hasn't approved. The agents don't push.
 
 A task is done when its success check passes, tests and Ruff pass, and the Reviewer has reported.
