@@ -134,7 +134,7 @@ Getting the data is easy; joining it correctly is the real work. The free nflver
 
 | Table | What it gives the app | Refresh |
 | --- | --- | --- |
-| injuries | Game status and practice participation per player per week | Daily, in season |
+| injuries | Game status and practice participation per player per week | 2:00 am and 12:00 pm ET daily, in season |
 | snap\_counts | Snaps and snap share per player per game: the "did he play" answer | Several times a day, in season |
 | players | Maps the two player ID systems; positions | Not checked |
 | schedules | Kickoff times, so the report lines up with the right game | Every few minutes on game days |
@@ -232,7 +232,7 @@ The week 16 lock is the one deadline that can't move, so the pipeline and lock c
 | Sun Dec 27, 1:00 pm | All Sunday games |
 | Mon Dec 28, 8:15 pm | NYG–DET |
 
-**Main risk:** on Dec 23 the injury file had no week 16 rows, and its last update was Dec 22 at 12:01 pm ET. If it updates around noon every day, GB–CHI leaves about an hour to lock. If a game's statuses aren't published in time, skip that lock and say so.
+**Main risk:** on Dec 23 the injury file had no week 16 rows, so week 16 calls can't be made yet. nflverse refreshes injuries at 2:00 am and 12:00 pm ET each day; the noon run catches late reports. Run each lock after the noon refresh. For GB–CHI, lock after the 2:00 am run on Christmas morning if its statuses are there; otherwise there is about an hour after noon. If a game's statuses aren't published in time, skip that lock and say so.
 
 **If time runs short, cut in this order:** v1/v2 switch, seasons before 2025 on the page, visual polish. Never cut the locks, tests or README.
 
@@ -272,5 +272,6 @@ The README covers what the challenge asks for (setup, agent roles, tools, depend
 
 - [nflverse-data](https://github.com/nflverse/nflverse-data): injuries, snap counts, players, schedules; CC BY 4.0
 - [nflverse update schedule](https://nflreadr.nflverse.com/articles/nflverse_data_schedule.html)
+- [nflverse status page](https://status.nflverse.com/#schedule): refresh times
 - [nflreadpy on PyPI](https://pypi.org/project/nflreadpy/)
 - The Agent Builder Challenge: Project Rules & Guidance (PDF)
