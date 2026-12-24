@@ -1,0 +1,19 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-24T17:37:20.435960+00:00",
+  "injuries_updated_at": "2026-12-24T17:01:18+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_HOU_PHI",
+      "kickoff": "2026-12-25T01:15:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "4d92aabe7e8862a034c0f83a95707dd06d6f223798408ae8d943389e585359ad",
+    "injuries.csv": "ed570e759c3e05e2a20de25a7dd6e215da60d6313f1579ce1fbeb96a685f0f20"
+  }
+}
