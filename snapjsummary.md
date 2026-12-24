@@ -87,7 +87,7 @@ A game that isn't locked in time goes in the backtest record, never the locked o
 | --- | --- | --- |
 | One idea, submitted and kept | Met | Chris sent the idea form on December 22; the idea hasn't changed |
 | Build with Claude Code or Codex | Met | Built in Claude Code |
-| Small working MVP first | Met | Pipeline and locks were built before the page; no extras added |
+| Small working MVP first | Met | Pipeline and locks were built before the page; the MCP server came last |
 | Agents with clear jobs, none for novelty | Met | Three build agents; none inside the app |
 | No claims that can't be shown | Met so far | Results come from the pipeline and are labelled as backtests |
 | No profanity or NSFW content | Met | None in the app |
@@ -104,7 +104,7 @@ A game that isn't locked in time goes in the backtest record, never the locked o
 - **Hosting:** AWS Amplify instead of Vercel.
 - **Agents:** the main Claude Code session built the first pipeline and the Reviewer checked it
   afterwards. The agent team then built the numbered tasks.
-- **Pull requests:** the first pipeline and all three tasks went into one pull request, not one each.
+- **Pull requests:** the first pipeline and tasks 01–03 went into one pull request, not one each.
 - **Browser checks:** the Reviewer used Playwright scripts, not the Playwright MCP server.
 - **"Not on the report" card:** cut, because the original never defined how its number was counted.
 - **Ahead of schedule:** the page, README, public repo and deploy were all done by December 23.
