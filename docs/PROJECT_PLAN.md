@@ -29,7 +29,7 @@ The challenge’s agents build the app; they don’t need to run inside it. That
 | Sample or authorized data | Public nflverse data, credited; no logos or team marks |
 | Keys out of Git, permissions limited | The app needs no keys; `.env` in `.gitignore` anyway; each agent gets only the tools it needs |
 | Required: GitHub repo + 30–60 sec recording | Repo with README; 45-second demo below |
-| Bonus: live link | Static scorecard page on Vercel |
+| Bonus: live link | Static scorecard page on AWS Amplify |
 | Original work, no copyright infringement | Own design and rules; no logos, headshots or team marks |
 
 **Idea submission text** (for the Google Form):
@@ -44,7 +44,7 @@ Three Claude Code subagents build the app in small steps; you approve each task 
 | --- | --- | --- |
 | Planner | Breaks each day into tasks with a success check, such as “weeks 2–14 join with 0 unmatched player IDs” | Read and search; writes only to `docs/tasks/` |
 | Builder | Writes the data pipeline, rules and scorecard page, one small change at a time | Read, edit, shell |
-| Reviewer | Reviews each change, runs tests, and checks the page in a browser | Read, shell, Playwright MCP; no edit tools |
+| Reviewer | Reviews each change, runs tests, and checks the page in a browser | Read, search, shell (runs Playwright scripts); no edit tools |
 | You | Approve tasks, inspect diffs, decide when it ships | GitHub |
 
 **One task, start to finish:**
@@ -56,13 +56,13 @@ Three Claude Code subagents build the app in small steps; you approve each task 
 
 The task files and pull requests are the agent evidence for the README and the recording.
 
-`pr-review-toolkit` is optional for the Reviewer. The GitHub and Context7 MCP servers aren't needed.
+`pr-review-toolkit` is optional for the Reviewer. No MCP servers are used to build it.
 
 The app itself has no agents: it is a scripted data pipeline plus versioned rules, which keeps every claim easy to demonstrate.
 
 ## Tech stack
 
-Python prepares the data, a static page displays it, and a JSON file is the only thing between them. There is no server, database, login or API key.
+Python prepares the data, a static page displays it, and a JSON file is the only thing between them. The page needs no server, database, login or API key. An optional MCP server runs on the user's own computer and lets Claude read the same JSON file.
 
 | Layer | Choice | Why |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Python prepares the data, a static page displays it, and a JSON file is the only
 | Tests | pytest, plus pytest-playwright for the page | One test command for data and browser |
 | Code checks | Ruff | Formatting and linting in one tool |
 | CI | GitHub Actions | Runs Ruff and tests on each pull request |
-| Hosting | Vercel, serving `web/` as static files | Free live link; any static host is a fallback |
+| Hosting | AWS Amplify, serving `web/` as static files | Free live link; any static host is a fallback |
 
 **Left out on purpose:** React/Next.js, a backend API, a database, machine learning and any LLM call at runtime. None is needed for the submitted idea.
 
@@ -102,6 +102,7 @@ src/snap_judgment/
   score.py             grade calls, compute the baseline
   export.py            write the page's JSON
   cli.py               the commands below
+  mcp_server.py        optional: lets Claude read the page's JSON
 data/locked/           one folder per lock: calls, injury report, metadata
 data/snapshots/        dated copies of the data that backtests and tests use
 tests/                 unit, leakage and browser tests
@@ -118,6 +119,7 @@ web/                   index.html, app.js, styles.css, data/scorecard.json
 | `uv run snap lock --week 16` | Previews calls for games that are ready; `--write` saves them, with `--game ID [ID ...]` for chosen games or `--all-ready` for every ready game |
 | `uv run snap score --week 16` | Grades locked calls once snap counts arrive |
 | `uv run snap export` | Rebuilds the page's data |
+| `uv run --locked --group mcp snap-mcp` | Runs the optional read-only MCP server |
 | `uv run pytest` | Runs all tests |
 
 **Key design decisions**
@@ -234,7 +236,7 @@ If a rule doesn't beat the baseline, drop it and say so in the README; judges wi
 - **Lock before scoring:** calls for a game are saved, committed and pushed before its kickoff; snap counts are joined only afterward. A missed game goes in the backtest record, never the locked one.
 - **No future data:** tests check that the rules never receive snap data, that player scope uses only earlier weeks, and that no locked call has a lock time after kickoff.
 - **Every number from the data:** the Reviewer rejects hard-coded results in the page.
-- **Keys out of Git:** the app uses none; `.env` stays in `.gitignore`. The only MCP server is Playwright.
+- **Keys out of Git:** the app uses none; `.env` stays in `.gitignore`. No MCP servers are used to build it.
 - **You approve:** no merge, deploy or published call sheet without your review.
 - **No betting features:** no odds, no wagering advice.
 
@@ -249,7 +251,7 @@ The week 16 lock is the one deadline that can't move, so the pipeline and lock c
 | Dec 24–28 | **Lock week 16** (schedule below) | Each call sheet is pushed before kickoff |
 | Dec 25–26 | Scoring and backtest, with unit tests; score week 15 | Tests reproduce both results tables |
 | Dec 27–28 | Connect the showcase page to `scorecard.json`; make the wording fixes | Playwright: totals match Python, filters work, load failure handled, no console errors, readable on a phone |
-| Dec 29–30 | Score week 16; deploy to Vercel | All week 16 games have snap counts; live link works without sign-in |
+| Dec 29–30 | Score week 16; deploy to AWS Amplify | All week 16 games have snap counts; live link works without sign-in |
 | Dec 31–Jan 1 | README, 45-second recording, make the repo public, submit | Setup works from a fresh clone; links open when signed out |
 
 **Week 16 lock schedule** (Eastern time)
@@ -287,7 +289,7 @@ The README covers what the challenge asks for (setup, agent roles, tools, depend
 2. **Results:** 2022–2025 first, then the locked week 16 record, then the 2026 v1/v2 table with the in-sample caveat.
 3. **Setup:** clone, `uv sync`, run the commands under Technical approach, open or deploy the page.
 4. **How it was built:** the Planner, Builder and Reviewer roles, the CLAUDE.md, and one example task from plan to approved change.
-5. **Tools and dependencies:** Claude Code, uv, nflreadpy, Polars, pytest, Playwright, Vercel.
+5. **Tools and dependencies:** Claude Code, uv, nflreadpy, Polars, pytest, Playwright, AWS Amplify.
 6. **Data and credits:** nflverse sources (CC BY 4.0), “played” defined as at least one snap, non-commercial use.
 7. **Known limitations:**
    - only the last practice status of the week is available
