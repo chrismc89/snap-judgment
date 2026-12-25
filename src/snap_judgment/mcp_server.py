@@ -33,6 +33,8 @@ or Doubtful, then grades it against real snap counts. These tools read its publi
 - Pass on anything in `notes`.
 - Report only what the tools return. If a player, week or result is missing, pending or not graded,
   say so. Don't fill the gap with your own prediction or with injury news.
+- `odds` is a past play rate for players with the same status and practice, not a forecast about
+  this player. Null means no odds were published for that row.
 - Give no betting advice, odds or wagers.
 """
 
@@ -110,6 +112,7 @@ def show(row: dict) -> dict:
 
 def show_short(row: dict) -> dict:
     fields = ("record", "name", "position", "team", "opponent", "status", "practice", "injury")
+    fields += ("odds",)
     return {k: v for k, v in show(row).items() if k in (*fields, *VERSIONS, "result")}
 
 

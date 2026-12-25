@@ -42,6 +42,32 @@ v2 was chosen using 2026 weeks 2–14, so its score on those weeks is flattering
 **Locked calls:** none yet. A locked call is saved and committed to Git before kickoff, and is
 reported separately from the backtest.
 
+## Odds of playing
+
+Each card also shows how often players with the same game status and last practice status played
+in 2022–2025. It is a past rate, not a forecast about that player's injury, and it doesn't change
+any v1 or v2 call.
+
+| Group | Played / players | Shown |
+| --- | --- | --- |
+| Questionable, full practice | 770 / 982 | 78% |
+| Questionable, limited | 2,196 / 3,143 | 70% |
+| Questionable, none listed | 65 / 95 | 68% |
+| Questionable, did not practice | 451 / 864 | 52% |
+| Doubtful, any practice | 3 / 519 | 1% |
+
+The Brier score is the mean squared gap between the odds and what happened; lower is better.
+
+| 2026 games | Players | These odds | Status only | One rate for all (3,485 / 5,603) |
+| --- | --- | --- | --- | --- |
+| Weeks 2–14 | 891 | 0.189 | 0.198 | 0.227 |
+| Week 15 | 75 | 0.220 | 0.219 | 0.234 |
+
+Most of the gain comes from the game status. Practice status helped in weeks 2–14 and not in week 15. These are backtests.
+
+The table is frozen as version `o1`. Locked calls show odds from week 17 on; week 16 was locked
+before the odds were published, so its locked rows show none.
+
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/) and Git. No keys or accounts.

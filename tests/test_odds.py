@@ -44,6 +44,22 @@ def test_brier_on_2026(scored, weeks, expected):
     assert (players, f"{model:.3f}", f"{flat:.3f}") == expected
 
 
+@pytest.mark.parametrize(("weeks", "expected"), [((2, 14), "0.198"), ((15, 18), "0.219")])
+def test_status_only_brier_in_the_readme(scored, weeks, expected):
+    """The README compares o1 with one rate per game status, from the same counts."""
+    rows = scored.filter(
+        (pl.col("season") == 2026)
+        & pl.col("week").is_between(*weeks)
+        & pl.col("played").is_not_null()
+    )
+    rates = {}
+    for status in ("Questionable", "Doubtful"):
+        counts = [c for (s, _), c in odds.TABLE.items() if s == status]
+        rates[status] = sum(p for p, _ in counts) / sum(n for _, n in counts)
+    gaps = [(rates[s] - p) ** 2 for s, p in rows.select("status", "played").rows()]
+    assert f"{sum(gaps) / len(gaps):.3f}" == expected
+
+
 def test_brier_without_results(scored):
     assert odds.brier(scored.clear()) == (0, None, None)
 

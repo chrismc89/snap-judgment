@@ -101,6 +101,17 @@ def numbers(value):
     return {value} if type(value) is int else set()
 
 
+def test_week_calls_passes_on_the_published_odds(datasets, published):
+    data = datasets["both"]
+    found = published(data)("week_calls", week=WEEK, include_no_call=True)
+    listed = found["locked"] + found["backtest"]
+    shown = {(r["record"], r["name"], r["team"]): r["odds"] for r in listed}
+    rows = pick(data, week=WEEK)
+    assert shown == {(c["record"], c["name"], c["team"]): c["odds"] for c in rows}
+    assert None in shown.values() and len(set(shown.values())) > 1
+    assert "not a forecast about\n  this player" in mcp_server.INSTRUCTIONS
+
+
 def as_summary(total):
     """A server total under the names `summarize` uses."""
     return {("baseline_correct" if k == "always_plays_correct" else k): n for k, n in total.items()}

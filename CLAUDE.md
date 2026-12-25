@@ -19,6 +19,7 @@ counts. The plan is `docs/PROJECT_PLAN.md`; the page design is `docs/design/show
 
 - `rules.py` never sees snap counts. Only `score.py` attaches outcomes.
 - v1 and v2 are frozen. A rule change is a new version and applies only to later weeks.
+- Odds version o1 is frozen, like v1 and v2.
 - Never edit, move, delete or re-commit anything in `data/locked/` or `data/snapshots/`.
   A lock folder with more than one commit stops counting, and squashing or rebasing
   resets its commit time. Merge branches that hold locks with a normal merge commit.
