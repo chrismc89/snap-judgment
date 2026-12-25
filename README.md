@@ -39,13 +39,14 @@ baseline says "plays" for every player who got a call.
 v2 was chosen using 2026 weeks 2–14, so its score on those weeks is flattering. Run
 `uv run snap backtest` to reproduce the table.
 
-**Locked calls:** none yet. A locked call is saved and committed to Git before kickoff, and is
-reported separately from the backtest.
+**Locked calls:** locking began with week 16; no results published yet. A locked call is saved and
+committed to Git before kickoff, and is reported separately from the backtest.
 
 ## Past play rate
 
 Beside each call is how often players with the same listing played in the 2022–2025 regular seasons.
-It is history, not a new call, so v1 and v2 don't change.
+The rates cover only Questionable or Doubtful players who had taken a snap earlier that season, the
+same scope as the calls. They are history, not new calls, so v1 and v2 don't change.
 
 | Listing | Played / players | Shown as |
 | --- | --- | --- |

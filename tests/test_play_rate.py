@@ -57,14 +57,18 @@ def test_any_other_listing_is_an_error(status, practice):
 
 @pytest.mark.parametrize(
     ("first", "last", "players", "expected"),
-    [(2, 14, 891, [0.189, 0.198, 0.227]), (15, 15, 75, [0.220, 0.219, 0.234])],
+    [
+        (2, 14, 891, [0.18928, 0.19822, 0.22696]),
+        (15, 15, 75, [0.21977, 0.21858, 0.23398]),
+    ],
 )
 def test_brier_scores(scored, first, last, players, expected):
     rows = scored.filter(pl.col("season") == 2026, pl.col("week").is_between(first, last))
     assert rows.height == players
     scores = play_rate.brier(rows)
     assert list(scores) == ["by group", "status alone", "one overall rate"]
-    assert [round(s, 3) for s in scores.values()] == expected
+    # Five decimals, because whole percents instead of exact counts can match to three.
+    assert [round(s, 5) for s in scores.values()] == expected
 
     waiting = rows.head(5).with_columns(played=pl.lit(None, pl.Boolean))
     assert play_rate.brier(pl.concat([rows, waiting])) == scores
