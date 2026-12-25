@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recent weeks | Snap Judgment</title>
+<meta name="description" content="The newest locked calls, game by game, and the last two weeks of results, graded against real snap counts.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+<script src="shared.js" defer></script>
+<script src="recent.js" defer></script>
+</head>
+<body>
+<!-- Everything marked "needs-data" stays hidden until data/scorecard.json has loaded. -->
+<header>
+  <nav class="wrap" aria-label="Page">
+    <div class="brand"><span>SNAP</span> JUDGMENT</div>
+    <div class="navlinks">
+      <a class="needs-data" href="#locked" hidden>Locked calls</a>
+      <a class="needs-data" href="#results" hidden>Results</a>
+      <a class="needs-data" href="#players" hidden>Players</a>
+      <a href="./">Full scorecard</a>
+    </div>
+  </nav>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <p class="kicker">Recent weeks</p>
+      <p class="badge needs-data" id="badge" hidden></p>
+      <h1>Latest calls.<br>Latest results.</h1>
+      <p class="lede">The newest calls locked before kickoff, and how the last two weeks of calls compare with the real snap counts.</p>
+    </div>
+
+    <p class="card" id="status" role="status">Loading the calls…</p>
+    <noscript><p class="card">This page needs JavaScript to show the calls.</p></noscript>
+
+    <aside class="card needs-data" aria-label="Rule version" hidden>
+      <div class="controls">
+        <div class="control" role="group" aria-labelledby="versionLabel">
+          <span id="versionLabel">Rule version</span>
+          <div class="seg" id="versions">
+            <button type="button" data-version="v2" aria-pressed="false">v2</button>
+            <button type="button" data-version="v1" aria-pressed="false">v1</button>
+          </div>
+        </div>
+      </div>
+      <p class="small">v2 says "plays" for Questionable players with a full practice and "sits" for Doubtful players. It makes no call on anyone else. v1 also said "sits" for Questionable players who did not practice.</p>
+    </aside>
+  </div>
+</div>
+
+<section id="locked" class="needs-data" hidden>
+  <div class="wrap">
+    <p class="kicker">01 / Locked calls</p>
+    <h2 id="lockedTitle"></h2>
+    <p class="sub">Calls count as locked only if they are saved in Git before kickoff.</p>
+    <p class="empty" id="lockedEmpty">No locked games yet</p>
+    <div class="games" id="games"></div>
+    <p class="small after" id="notLocked"></p>
+  </div>
+</section>
+
+<section id="results" class="needs-data" hidden>
+  <div class="wrap">
+    <p class="kicker">02 / Results</p>
+    <h2 id="resultsTitle"></h2>
+    <p class="sub">One week is a small sample. A backtest applies the rules to past weeks, and past files can't prove what was known before kickoff. Only locked games can. The two records are never added together.</p>
+    <div class="weeks num" id="weeks"></div>
+  </div>
+</section>
+
+<section id="players" class="needs-data" hidden>
+  <div class="wrap">
+    <p class="kicker">03 / Player list</p>
+    <h2 id="playersTitle"></h2>
+    <div class="controls">
+      <label>Week and record<select id="block"></select></label>
+      <label class="search">Search by name or team code<input type="search" id="search" autocomplete="off" placeholder="Name, or a team such as NE"></label>
+    </div>
+    <div class="filters" id="filters" role="group" aria-label="Filter players by result">
+      <button type="button" data-filter="all" aria-pressed="true">All (<span></span>)</button>
+      <button type="button" data-filter="correct" aria-pressed="false">Correct (<span></span>)</button>
+      <button type="button" data-filter="miss" aria-pressed="false">Missed (<span></span>)</button>
+      <button type="button" data-filter="no_call" aria-pressed="false">No call (<span></span>)</button>
+      <button type="button" data-filter="pending" aria-pressed="false">Pending (<span></span>)</button>
+    </div>
+    <p class="record" id="listRecord"></p>
+    <p class="small" id="matchCount"></p>
+    <p class="small" id="leftOut"></p>
+    <p class="empty" id="listEmpty"></p>
+    <ul class="people two" id="list"></ul>
+  </div>
+</section>
+
+<section id="about">
+  <div class="wrap">
+    <p class="kicker">About these numbers</p>
+    <div class="defs small">
+      <p><strong>Who is included:</strong> Questionable or Doubtful players who took a snap earlier this season.</p>
+      <p><strong>Played</strong> means at least one snap on offense, defense or special teams.</p>
+      <p><strong>"Always plays"</strong> is the baseline: what you would score by saying "plays" for every player who got a call.</p>
+      <p>This page is not live. Results appear after the data is updated. Earlier weeks are on the <a href="./">full scorecard</a>.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">Injury reports, snap counts, schedules and player IDs from <a href="https://github.com/nflverse/nflverse-data">nflverse</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)<span id="footerDate"></span>. Non-commercial; no betting features.</footer>
+
+<p class="sr-only" id="announce" role="status"></p>
+</body>
+</html>

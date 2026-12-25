@@ -4,7 +4,8 @@
 last practice status to make a pregame call (plays, sits or no call), then grades every call
 against real snap counts.
 
-**[See the live scorecard](https://snap-judgment-site.amplify.app)** · [Project plan](docs/PROJECT_PLAN.md)
+**[See the live scorecard](https://snap-judgment-site.amplify.app)** ·
+[Recent weeks](https://snap-judgment-site.amplify.app/recent.html) · [Project plan](docs/PROJECT_PLAN.md)
 
 ![The Snap Judgment scorecard, showing backtest results for past seasons and 2026](docs/scorecard.png)
 
@@ -62,8 +63,8 @@ uv sync
 uv run snap backtest
 ```
 
-To open the page on your own computer, start a local server, then go to <http://localhost:8000>.
-The page is plain files in `web/`, with no build step.
+To open the page on your own computer, start a local server, then go to <http://localhost:8000>
+or <http://localhost:8000/recent.html>. The pages are plain files in `web/`, with no build step.
 
 ```bash
 uv run python -m http.server -d web 8000
@@ -134,7 +135,7 @@ agents. Chris approves each task before it is built, and every lock, merge and d
 
 The first version of the pipeline was built in the main Claude Code session, then checked by the
 Reviewer. The agent team handled the tasks after that, in [`docs/tasks/`](docs/tasks/). The latest
-is the [MCP server](docs/tasks/04-mcp-server.md).
+is the [recent weeks page](docs/tasks/05-recent-page.md).
 
 **One example:** the [scorecard page task](docs/tasks/03-scorecard-page.md). The Reviewer failed the
 Builder's first version because it scrolled sideways on narrow phones and made a claim that wasn't

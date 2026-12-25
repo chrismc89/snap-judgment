@@ -106,7 +106,8 @@ src/snap_judgment/
 data/locked/           one folder per lock: calls, injury report, metadata
 data/snapshots/        dated copies of the data that backtests and tests use
 tests/                 unit, leakage and browser tests
-web/                   index.html, app.js, styles.css, data/scorecard.json
+web/                   index.html, app.js, recent.html, recent.js, shared.js, styles.css,
+                       data/scorecard.json
 ```
 
 **Commands**
