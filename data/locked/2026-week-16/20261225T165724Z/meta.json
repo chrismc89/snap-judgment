@@ -1,0 +1,19 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-25T16:57:24.651957+00:00",
+  "injuries_updated_at": "2026-12-25T07:01:14+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_LA_SEA",
+      "kickoff": "2026-12-26T01:15:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "4ffbf93bf5862f176c569d1feac1bddbca557e646fe30015557b949e66351958",
+    "injuries.csv": "b0aaa23d6b8619b3007ffe8599514dbc6aa2f020249bf729f6e40dc3c6995609"
+  }
+}
