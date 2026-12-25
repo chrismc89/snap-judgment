@@ -42,6 +42,37 @@ v2 was chosen using 2026 weeks 2–14, so its score on those weeks is flattering
 **Locked calls:** none yet. A locked call is saved and committed to Git before kickoff, and is
 reported separately from the backtest.
 
+## Past play rate
+
+Beside each call is how often players with the same listing played in the 2022–2025 regular seasons.
+It is history, not a new call, so v1 and v2 don't change.
+
+| Listing | Played / players | Shown as |
+| --- | --- | --- |
+| Questionable, full practice | 770 / 982 | 78% |
+| Questionable, limited practice | 2,196 / 3,143 | 70% |
+| Questionable, no practice status listed | 65 / 95 | 68% |
+| Questionable, did not practice | 451 / 864 | 52% |
+| Doubtful, any practice | 3 / 519 | 1% |
+
+These counts are frozen as `r1`, and a test rebuilds them from the data. Every backtest call has a
+rate. Locked calls have one from week 17 on: the table was published before week 17.
+
+A Brier score measures how far the rates were from what happened; lower is better. "Status alone"
+uses one rate for all Questionable players and one for all Doubtful players.
+
+| 2026 backtest | Players | By group | Status alone | One overall rate |
+| --- | --- | --- | --- | --- |
+| Weeks 2–14 | 891 | 0.189 | 0.198 | 0.227 |
+| Week 15 | 75 | 0.220 | 0.219 | 0.234 |
+
+- Status alone does about as well: slightly worse in weeks 2–14, slightly better in week 15. So this
+  doesn't show that practice status reliably helps.
+- Week 15 is only 75 players, and "no practice status listed" rests on only 95.
+- It is history for similar listings. It knows nothing about the injury itself.
+- These are backtests on final injury files. Week 16 locked calls have no rate, and are in neither
+  Brier result.
+
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/) and Git. No keys or accounts.
@@ -134,7 +165,7 @@ agents. Chris approves each task before it is built, and every lock, merge and d
 
 The first version of the pipeline was built in the main Claude Code session, then checked by the
 Reviewer. The agent team handled the tasks after that, in [`docs/tasks/`](docs/tasks/). The latest
-is the [MCP server](docs/tasks/04-mcp-server.md).
+is the [past play rate](docs/tasks/06-play-rate.md).
 
 **One example:** the [scorecard page task](docs/tasks/03-scorecard-page.md). The Reviewer failed the
 Builder's first version because it scrolled sideways on narrow phones and made a claim that wasn't

@@ -1,6 +1,7 @@
 """Run the commands in a temporary Git repo, with downloads and the clock stubbed."""
 
 import json
+import re
 import subprocess
 from dataclasses import replace
 from datetime import datetime
@@ -11,6 +12,8 @@ import pytest
 from test_lock import SUNDAY_2AM, SUNDAY_10AM, WEEK, commit, without_kickoff
 
 from snap_judgment import cli, load
+from snap_judgment.export import scorecard
+from snap_judgment.lock import CALL_SHEET
 
 GAME, OTHER = "2026_15_NO_TB", "2026_15_NE_KC"
 STARTED = "2026_15_SF_LAC"
@@ -67,6 +70,30 @@ def add_null_id(tables, team="NO", week=WEEK):
         report_status=pl.lit("Questionable"),
     )
     return replace(tables, injuries=pl.concat([tables.injuries, row]))
+
+
+def renumber(tables, week):
+    """The same data with week 15 of 2026 as a later week, in place of that week's own games."""
+    if week == WEEK:
+        return tables
+    ours = pl.col("season") == 2026
+
+    def moved(table):
+        now = pl.when(ours & (pl.col("week") == WEEK)).then(week).otherwise(pl.col("week"))
+        kept = table.filter(~(ours & (pl.col("week") == week)))
+        return kept.with_columns(week=now.cast(table.schema["week"]))
+
+    return replace(
+        tables,
+        injuries=moved(tables.injuries),
+        schedules=moved(tables.schedules),
+        snaps=moved(tables.snaps),
+    )
+
+
+def player_lines(text):
+    """The preview's player lines, which are the only ones indented by four spaces."""
+    return [row for row in text.splitlines() if re.match(r" {4}\S", row)]
 
 
 # Choosing games
@@ -139,6 +166,78 @@ def test_missing_kickoff_is_listed_last(season, snap):
     assert code == 0
     games = [row for row in text.splitlines() if " 2026_15_" in row]
     assert GAME in games[-1] and "no kickoff time yet" in games[-1]
+
+
+# Past play rates
+
+
+def test_early_preview_has_no_rates(season, calls, snap):
+    code, text = snap(season, "lock --week 15")
+    assert code == 0 and "past play rate" not in text.lower()
+    ready = [row.split()[5] for row in text.splitlines() if "ready: " in row]
+    made = calls.filter(
+        pl.col("season") == 2026, pl.col("game_id").is_in(ready), pl.col("v2") != "no_call"
+    )
+    assert made.height and player_lines(text) == [
+        f"    {r['v2']:<6} {r['name']} ({r['position']}, {r['team']}): "
+        f"{r['status']}, practice: {r['practice'] or 'none listed'}"
+        for r in made.to_dicts()
+    ]
+
+
+def test_preview_from_week_17_lists_everyone_with_the_exported_rate(season, tables, repo, snap):
+    code, text = snap(renumber(season, 17), "lock --week 17")
+    assert code == 0
+    pattern = r" {4}(plays|sits|no call) +(.+) \((\w+), (\w+)\): .+, past play rate (\d+)%"
+    listed = [re.fullmatch(pattern, row).groups() for row in player_lines(text)]
+    no_call = [call == "no call" for call, *_ in listed]
+    assert no_call == sorted(no_call) and set(no_call) == {True, False}
+
+    assert player_lines(snap(renumber(season, 17), "lock --week 17 --write --all-ready")[1]) == (
+        player_lines(text)
+    )
+    commit(repo, SUNDAY_10AM)
+    data = scorecard(renumber(tables, 17), "2026-12-23", repo / "data/locked")
+    locked = [c for c in data["calls"] if c["record"] == "locked"]
+    assert sorted(listed) == sorted(
+        (c["v2"]["call"].replace("_", " "), c["name"], c["position"], c["team"],
+         str(c["play_rate"]))
+        for c in locked
+    )  # fmt: skip
+
+    # The lock holds what it always held: the rate is not in it.
+    [folder] = repo.glob("data/locked/*/*")
+    assert {f.name for f in folder.iterdir()} == {"calls.csv", "injuries.csv", "meta.json"}
+    assert pl.read_csv(folder / "calls.csv").columns == list(CALL_SHEET)
+    assert pl.read_csv(folder / "injuries.csv").columns == season.injuries.columns
+    assert "rate" not in (folder / "meta.json").read_text()
+
+
+def test_backtest_adds_brier_scores_for_2026_only(season, tables, scored, repo, snap):
+    header = "Past play rates r1, from 2022-2025. BACKTEST. Brier score, lower is better:"
+    code, text = snap(tables, "backtest")
+    assert code == 0
+    before, after = text.split(f"\n{header}\n")
+    assert before.splitlines()[-1].startswith("Past seasons combined")
+    tuned = (
+        "2026 weeks 2-14   891 players   by group 0.189   status alone 0.198   "
+        "one overall rate 0.227"
+    )
+    assert after.splitlines() == [
+        tuned,
+        "2026 weeks 15+     75 players   by group 0.220   status alone 0.219   "
+        "one overall rate 0.234",
+    ]
+    assert header in snap(tables, "backtest --seasons 2026")[1]
+    assert "Past play rates" not in snap(tables, "backtest --seasons 2022-2025")[1]
+
+    # A verified locked game leaves these lines, as it leaves the rest of the backtest.
+    snap(season, f"lock --week 15 --write --game {GAME} {OTHER}")
+    commit(repo, SUNDAY_10AM)
+    lines = snap(tables, "backtest")[1].split(f"\n{header}\n")[1].splitlines()
+    locked = scored.filter(pl.col("game_id").is_in([GAME, OTHER])).height
+    assert lines[0] == tuned
+    assert locked and re.search(r"(\d+) players", lines[1])[1] == str(75 - locked)
 
 
 # Scoring

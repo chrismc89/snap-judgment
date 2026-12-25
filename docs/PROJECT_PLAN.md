@@ -98,6 +98,7 @@ src/snap_judgment/
   load.py              download files, save snapshots
   join.py              IDs, games, player scope
   rules.py             v1 and v2 as pure functions
+  play_rate.py         how often similar listings played in 2022–2025
   lock.py              write call sheets before kickoff
   score.py             grade calls, compute the baseline
   export.py            write the page's JSON
@@ -130,6 +131,7 @@ web/                   index.html, app.js, styles.css, data/scorecard.json
 4. **Locks are per game.** Each call sheet row stores the game, kickoff time, lock time, rule version and evidence. The lock command refuses games that have started and never overwrites an earlier call. It also refuses a game until nflverse has refreshed after the final report was due: 6 pm ET the day before, or two days before for Sunday and Monday games. A team listing nobody must be confirmed by hand.
 5. **Two separate records.** *Locked* means committed and pushed before kickoff. The score command checks the commit time in Git and rejects any lock changed afterwards. Merge lock commits with a normal merge, never squash or rebase, because those reset the commit time. *Backtest* means everything else, including week 15. The page never adds them together.
 6. **The page makes no calls and grades none.** It reads `scorecard.json`, which holds each call, result, evidence, rule version, data date and record type. A test checks that the page's totals match Python's.
+7. **Past play rates are a frozen table.** `r1` holds the 2022–2025 counts for each listing, and a test rebuilds them from the data. It is history shown beside a call, never an input to one.
 
 ## Scorecard page
 

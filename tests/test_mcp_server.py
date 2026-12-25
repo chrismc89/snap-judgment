@@ -391,6 +391,30 @@ def test_unusable_question_is_an_error(datasets, published):
     assert reply.is_error and "part of a player's name" in reply.content[0].text
 
 
+@pytest.mark.parametrize("record", ["locked", "backtest"])
+def test_past_play_rate_is_passed_on_as_text(datasets, published, record):
+    data = copy.deepcopy(datasets["both"])
+    # Distinct rates that no listing really has, so a server that looked them up would differ.
+    rows = pick(data, week=WEEK, record=record)
+    for i, row in enumerate(rows):
+        row["play_rate"] = i
+    rows[1]["play_rate"] = None
+    del rows[2]["play_rate"]
+    expected = {(c["name"], c["team"]): f"{i}%" for i, c in enumerate(rows) if i not in (1, 2)}
+    assert "0%" in expected.values()
+    question = published(data)
+    shown = question("week_calls", week=WEEK, include_no_call=True)[record]
+    assert len(shown) == len(rows)
+    for row in rows[:6]:
+        found = question("find_player", name=row["name"], team=row["team"], week=WEEK)
+        shown += found["calls"]
+    for row in shown:
+        assert "play_rate" not in row
+        who = (row["name"], row["team"])
+        assert ("past_play_rate" in row) == (who in expected)
+        assert row.get("past_play_rate") == expected.get(who)
+
+
 # 7. Read-only and local
 
 
@@ -404,6 +428,10 @@ def test_three_read_only_tools_and_instructions():
     assert all(t.annotations.read_only_hint and t.description for t in tools)
     for rule in ("never add or average", "your own prediction", "no betting advice"):
         assert rule in instructions
+    assert "`past_play_rate` is how often players with a similar listing played" in instructions
+    assert "don't work\n  one out" in instructions
+    mention = {t.name for t in tools if "past_play_rate" in t.description}
+    assert mention == {"find_player", "week_calls"}
 
 
 def test_module_imports_little_and_writes_nothing():
