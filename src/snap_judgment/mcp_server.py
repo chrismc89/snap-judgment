@@ -35,7 +35,7 @@ or Doubtful, then grades it against real snap counts. These tools read its publi
   say so. Don't fill the gap with your own prediction or with injury news.
 - `odds` is a past play rate for players with the same status and practice, not a forecast about
   this player. Null means no odds were published for that row.
-- Give no betting advice, odds or wagers.
+- Give no betting advice, betting odds or wagers.
 """
 
 server = MCPServer("snap-judgment", instructions=INSTRUCTIONS)
