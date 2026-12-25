@@ -1,0 +1,19 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-25T16:53:49.652882+00:00",
+  "injuries_updated_at": "2026-12-25T07:01:14+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_GB_CHI",
+      "kickoff": "2026-12-25T18:00:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "d2adb1850264c75717186015fab40bd340d4800670e5bac51712e92219cdb7b5",
+    "injuries.csv": "b0aaa23d6b8619b3007ffe8599514dbc6aa2f020249bf729f6e40dc3c6995609"
+  }
+}
