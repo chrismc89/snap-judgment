@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 from test_lock import SUNDAY_2AM, SUNDAY_10AM, WEEK, commit, without_kickoff
 
-from snap_judgment import cli, load
+from snap_judgment import cli, load, odds
 
 GAME, OTHER = "2026_15_NO_TB", "2026_15_NE_KC"
 STARTED = "2026_15_SF_LAC"
@@ -220,6 +220,48 @@ def test_player_without_an_id_in_an_unlocked_game_is_named(tables, snap):
     assert "unnamed player (NO) (NO, 2026_15_NO_TB): no snap-count ID, not graded" in text
     assert line(text, "Week 15 backtest") == line(normal, "Week 15 backtest")
     assert snap(add_null_id(tables, week=8), "score --week 15") == (0, normal)
+
+
+# Odds
+
+
+def test_preview_lists_every_player_with_call_and_odds(season, calls, snap):
+    text = snap(season, f"lock --week 15 --game {GAME}")[1]
+    listed = [row for row in text.splitlines() if ", practice: " in row]
+    players = calls.filter(pl.col("game_id") == GAME)
+    assert len(listed) == players.height
+    assert "no_call" in players["v2"]
+    for r in players.iter_rows(named=True):
+        [row] = [row for row in listed if f"{r['name']} (" in row]
+        assert row.split()[0] == r["v2"]
+        assert row.endswith(f"odds {odds.percent(r['status'], r['practice'])}%")
+
+
+def test_backtest_prints_the_brier_scores(tables, snap):
+    text = snap(tables, "backtest")[1]
+    early, late = [row for row in text.splitlines() if "Brier" in row]
+    assert early.startswith("2026 weeks 2-14")
+    assert "Brier 0.189   one rate for all 0.227   players 891" in early
+    assert late.startswith("2026 weeks 15+")
+    assert "Brier 0.220   one rate for all 0.234   players 75" in late
+
+
+@pytest.mark.parametrize("first", [None, WEEK])
+def test_score_keeps_locked_and_backtest_odds_apart(season, tables, repo, snap, monkeypatch, first):
+    if first:
+        monkeypatch.setattr(odds, "FIRST_LOCKED_WEEK", first)
+    snap(season, f"lock --week 15 --write --game {GAME}")
+    commit(repo, SUNDAY_10AM)
+    text = snap(tables, "score --week 15")[1]
+    found = [row for row in text.splitlines() if "Brier" in row]
+    labels = ["Week 15 LOCKED", "Week 15 backtest"] if first else ["Week 15 backtest"]
+    assert [row.split("  ")[0] for row in found] == labels
+    counts = [int(row.split()[-1]) for row in found]
+    assert sum(counts) == (75 if first else 75 - saved_players(repo))
+
+
+def saved_players(repo):
+    return pl.read_csv(next(repo.glob("data/locked/*/*/calls.csv"))).height
 
 
 # Shallow clones

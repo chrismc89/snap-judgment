@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from . import export, load, lock
+from . import export, load, lock, odds
 from .export import SEASON
 from .join import EASTERN, build_calls, leave_out_unmatched, unmatched
 from .rules import CURRENT, VERSIONS
@@ -35,6 +35,15 @@ def show(label: str, scored: pl.DataFrame) -> None:
         print(f"{label:<28}{version}  {result}{pending}")
 
 
+def show_odds(label: str, scored: pl.DataFrame) -> None:
+    players, model, flat = odds.brier(scored)
+    if players:
+        print(
+            f"{label:<28}{odds.VERSION}  Brier {model:.3f}   one rate for all {flat:.3f}   "
+            f"players {players}"
+        )
+
+
 def cmd_fetch(args: argparse.Namespace) -> None:
     print(f"Saved {load.save_snapshot(load.fetch(parse_seasons(args.seasons)))}")
 
@@ -57,6 +66,8 @@ def cmd_backtest(args: argparse.Namespace) -> None:
         if season == 2026:
             show("2026 weeks 2-14 (tuned)", rows.filter(pl.col("week") <= 14))
             show("2026 weeks 15+", rows.filter(pl.col("week") >= 15))
+            show_odds("2026 weeks 2-14", rows.filter(pl.col("week") <= 14))
+            show_odds("2026 weeks 15+", rows.filter(pl.col("week") >= 15))
         else:
             show(str(season), rows)
     past = scored.filter(pl.col("season") < 2026)
@@ -86,9 +97,10 @@ def cmd_lock(args: argparse.Namespace) -> None:
         detail = f"ready: {calls.height} players, {made} calls" if g.ready else g.reason
         when = f"{g.kickoff:%a %b %d %H:%M} ET" if g.kickoff else "time not set"
         print(f"  {when:<19}  {g.game_id:<17} {detail}")
-    for r in plan.calls.filter(pl.col(CURRENT) != "no_call").iter_rows(named=True):
+    for r in plan.calls.iter_rows(named=True):
         why = f"{r['status']}, practice: {r['practice'] or 'none listed'}"
-        print(f"    {r[CURRENT]:<6} {r['name']} ({r['position']}, {r['team']}): {why}")
+        chance = f"odds {odds.percent(r['status'], r['practice'])}%"
+        print(f"    {r[CURRENT]:<8} {r['name']} ({r['position']}, {r['team']}): {why}, {chance}")
     for w in plan.warnings:
         print(f"  WARNING: {w}")
     blocked = [f"{g.game_id} ({g.reason})" for g in plan.games if not g.ready]
@@ -120,6 +132,8 @@ def cmd_score(args: argparse.Namespace) -> None:
         print(f"WARNING: {p}")
     if verified:
         show(f"Week {args.week} LOCKED", attach_outcomes(locked, tables))
+        if args.week >= odds.FIRST_LOCKED_WEEK:
+            show_odds(f"Week {args.week} LOCKED", attach_outcomes(locked, tables))
         left_out = lock.read_left_out(tables.schedules, SEASON, args.week)
         show_ungraded(left_out, "left out of the lock, not graded")
         no_id = unmatched(locked, tables.players).to_dicts()
@@ -132,6 +146,7 @@ def cmd_score(args: argparse.Namespace) -> None:
     rest = build_calls(usable).filter(unlocked)
     if rest.height:
         show(f"Week {args.week} backtest", attach_outcomes(rest, tables))
+        show_odds(f"Week {args.week} backtest", attach_outcomes(rest, tables))
     show_ungraded(lost.filter(unlocked).to_dicts(), "no snap-count ID, not graded")
     if not verified and not rest.height:
         print(f"No calls for week {args.week} yet.")
