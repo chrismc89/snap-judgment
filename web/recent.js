@@ -44,9 +44,12 @@ function callsFirst(rows) {
 
 // Text
 
+const timeZone = 'America/New_York';
+// Swedish dates are written like the data date, 2026-12-23, so the two can be compared.
+const easternDate = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone });
+
 function kickoffText(iso) {
   const time = new Date(iso);
-  const timeZone = 'America/New_York';
   const day = { weekday: 'long', month: 'long', day: 'numeric', timeZone };
   const hour = { hour: 'numeric', minute: '2-digit', timeZone };
   return `${time.toLocaleDateString('en-US', day)}, ${time.toLocaleTimeString('en-US', hour)} ET`;
@@ -101,6 +104,24 @@ function gameHtml(game) {
   </article>`;
 }
 
+// The file has no kickoff for a game with no players, so that game can't be compared.
+function showDataAge(games) {
+  const later = games.filter((game) =>
+    data.calls.some(
+      (r) =>
+        r.record === 'locked' &&
+        r.game_id === game.game_id &&
+        r.kickoff &&
+        easternDate(r.kickoff) > data.data_date,
+    ),
+  );
+  let which = later.length === games.length ? 'these games' : 'some of these games';
+  if (games.length === 1) which = 'this game';
+  $('dataAge').hidden = !later.length;
+  $('dataAge').textContent =
+    `Snap counts and results are as of ${dateText(data.data_date)}, before ${which}.`;
+}
+
 function showLocked() {
   const week = newestLockedWeek();
   const games = data.locked_games.filter((game) => game.week === week);
@@ -108,13 +129,18 @@ function showLocked() {
   $('lockedEmpty').hidden = games.length > 0;
   $('games').innerHTML = games.map(gameHtml).join('');
 
-  const others = rowsIn({ week, record: 'backtest' }).map((row) => row.game_id);
-  const n = new Set(others).size;
+  const other = { week, record: 'backtest' };
+  // A game whose only players were left out is in `left_out` but not in `calls`.
+  const others = [...rowsIn(other), ...data.left_out.filter((p) => inBlock(p, other))];
+  const n = new Set(others.map((item) => item.game_id)).size;
+  const [verb, whose] = n === 1 ? ["doesn't", 'Its'] : ["don't", 'Their'];
   $('notLocked').hidden = !n;
   $('notLocked').textContent =
-    `${plural(n, 'other game')} from week ${week} ${n === 1 ? "doesn't" : "don't"} count as locked. ` +
-    `${n === 1 ? 'Its players are' : 'Their players are'} in the backtest record` +
-    `${recentWeeks().includes(week) ? ', in the results below' : ''}.`;
+    `${plural(n, 'other game')} from week ${week} with listed players ${verb} count as locked. ` +
+    `${whose} players are ` +
+    `${recentWeeks().includes(week) ? 'listed below' : 'on the full scorecard'}, under Backtest.`;
+
+  showDataAge(games);
 }
 
 // Results
@@ -131,13 +157,13 @@ function blockHtml(b) {
   const lines = [
     t.players
       ? `No call on ${num(t.players - t.calls)} of ${plural(t.players, 'player')}`
-      : 'No results yet',
+      : 'No players with results',
     ...(t.pending ? [`${num(t.pending)} pending, not counted`] : []),
   ];
   return `<article class="block" data-block="${esc(b.id)}">
     <h3>${esc(b.label)}</h3>
     <p class="big">${pct(t.correct, t.calls)}</p>
-    <p class="score">${t.calls ? `${ratio(t.correct, t.calls)} ${version} calls correct` : 'No graded calls yet'}</p>
+    <p class="score">${t.calls ? `${ratio(t.correct, t.calls)} ${version} calls correct` : 'No graded calls'}</p>
     ${barHtml(`${version} calls`, t.correct, t.calls)}
     ${barHtml('"Always plays" on the same players', t.baseline, t.calls)}
     ${lines.map((line) => `<p class="small line">${line}</p>`).join('')}
@@ -153,12 +179,20 @@ function showWeeks() {
 
 // Player list
 
+// Suggests only a step that would bring players back.
+function wayOut(clearingHelps, allHelps) {
+  if (clearingHelps && allHelps) return 'Clear the search or choose All.';
+  if (clearingHelps) return 'Clear the search.';
+  return allHelps ? 'Choose All.' : 'Clear the search and choose All.';
+}
+
 function showList() {
   const rows = rowsIn(block);
   const query = $('search').value.trim().toLowerCase();
   const matches = (row) =>
     row.name.toLowerCase().includes(query) || row.team.toLowerCase() === query;
-  const found = rows.filter((r) => (filter === 'all' || resultOf(r) === filter) && matches(r));
+  const inFilter = rows.filter((r) => filter === 'all' || resultOf(r) === filter);
+  const found = inFilter.filter(matches);
 
   for (const button of $('filters').children) {
     const name = button.dataset.filter;
@@ -171,7 +205,7 @@ function showList() {
   $('list').innerHTML = callsFirst(found).map(personHtml).join('');
   $('listEmpty').hidden = found.length > 0;
   $('listEmpty').textContent = rows.length
-    ? 'No players match. Clear the search or choose All.'
+    ? `No players match. ${wayOut(inFilter.length > 0, rows.some(matches))}`
     : 'There are no calls to show for these games.';
 
   const lost = data.left_out.filter((p) => inBlock(p, block));
@@ -209,7 +243,7 @@ function announceVersion() {
     const t = totals(rowsIn(b), version);
     const score = t.calls
       ? `${num(t.correct)} of ${plural(t.calls, 'call')} correct, ${pct(t.correct, t.calls)}`
-      : 'No graded calls yet';
+      : 'No graded calls';
     return `${b.label}: ${score}.`;
   });
   $('announce').textContent = [`Showing ${version}.`, ...scores].join(' ');

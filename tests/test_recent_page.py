@@ -51,7 +51,7 @@ READ_PAGE = """() => {
     call: clean(li.querySelector('.call')),
     result: li.querySelector('.tag').textContent,
   }));
-  const ids = ['badge', 'lockedTitle', 'notLocked', 'resultsTitle', 'playersTitle',
+  const ids = ['badge', 'lockedTitle', 'dataAge', 'notLocked', 'resultsTitle', 'playersTitle',
     'listRecord', 'matchCount', 'leftOut', 'listEmpty'];
   return {
     ...Object.fromEntries(ids.map((id) => [id, text(id)])),
@@ -145,9 +145,9 @@ def check_blocks(page, data, expected):
                     for n in (s["correct"], s["baseline_correct"])
                 ]
             else:
-                assert block["score"] == "No graded calls yet"
+                assert block["score"] == "No graded calls"
                 assert block["bars"] == ["–", "–"]
-            lines = ["No results yet"]
+            lines = ["No players with results"]
             if s["players"]:
                 lines = [f"No call on {s['players'] - s['calls']} of {s['players']} players"]
             lines += [f"{s['pending']} pending, not counted"] * bool(s["pending"])
@@ -209,8 +209,8 @@ def test_week_in_both_records(open_recent, datasets):  # noqa: F811
     assert others and not others & {g["id"] for g in seen["games"]}
     assert seen["lockedTitle"] == "Week 15 locked calls"
     assert seen["notLocked"] == (
-        f"{len(others)} other games from week 15 don't count as locked. "
-        "Their players are in the backtest record, in the results below."
+        f"{len(others)} other games from week 15 with listed players "
+        "don't count as locked. Their players are listed below, under Backtest."
     )
     [lost] = data["left_out"]
     named = f"1 player not graded: {lost['name']}, {lost['team']} (no snap-count ID)."
@@ -259,7 +259,75 @@ def test_backtest_record_outside_the_last_two_weeks_is_not_called_below(
 ):
     data = copy.deepcopy(datasets["both"])
     data["calls"] += [c | {"week": w} for c in pick(data, "backtest", 14) for w in (16, 17)]
-    assert read(open_recent(data))["notLocked"].endswith("are in the backtest record.")
+    assert read(open_recent(data))["notLocked"].endswith(
+        "Their players are on the full scorecard, under Backtest."
+    )
+
+
+def test_block_without_graded_calls_does_not_say_yet(open_recent, datasets):  # noqa: F811
+    data = copy.deepcopy(datasets["both"])
+    for c in pick(data, "locked", 15):
+        c["played"] = None
+    page = open_recent(data)
+    choose(page, version="v2")
+    block = read(page)["blocks"]["locked-15"]
+    assert (block["big"], block["score"]) == ("–", "No graded calls")
+    waiting = len(pick(data, "locked", 15))
+    assert block["lines"] == ["No players with results", f"{waiting} pending, not counted"]
+    expect(page.locator("#announce")).to_contain_text(f"Week 15 · {LOCKED}: No graded calls.")
+    assert "yet" not in page.locator("#weeks").inner_text()
+
+
+@pytest.mark.parametrize("games", [0, 1, 2])
+def test_other_games_with_only_left_out_players_are_counted(
+    open_recent,
+    datasets,  # noqa: F811
+    games,
+):
+    data = copy.deepcopy(datasets["both"])
+    data["calls"] = [c for c in data["calls"] if (c["record"], c["week"]) != ("backtest", 15)]
+    [lost] = data["left_out"]
+    for n in range(games):
+        # Two players from each game, which still counts once.
+        for name in ("A", "B"):
+            game = {"game_id": f"2026_15_X{n}_Y{n}", "record": "backtest", "name": f"{name}{n}"}
+            data["left_out"].append(lost | game)
+    page = open_recent(data)
+    assert (
+        read(page)["notLocked"]
+        == [
+            "",
+            "1 other game from week 15 with listed players doesn't count as locked. "
+            "Its players are listed below, under Backtest.",
+            "2 other games from week 15 with listed players don't count as locked. "
+            "Their players are listed below, under Backtest.",
+        ][games]
+    )
+    if games:
+        choose(page, "backtest-15")
+        assert read(page)["leftOut"].startswith(f"{2 * games} players not graded: A0,")
+
+
+def test_data_older_than_the_locked_games(open_recent, datasets):  # noqa: F811
+    def note(data_date, games=None):
+        data = copy.deepcopy(datasets["pending"]) | {"data_date": data_date}
+        if games:
+            data["locked_games"] = [g for g in data["locked_games"] if g["game_id"] in games]
+        return read(open_recent(data))["dataAge"]
+
+    rows = pick(datasets["pending"], "locked")
+    monday = {c["game_id"] for c in rows if c["kickoff"] >= "2026-12-22"}
+    sunday = {c["game_id"] for c in rows} - monday
+    assert monday and len(sunday) > 1
+    text = "Snap counts and results are as of Dec {}, 2026, before {}."
+    assert note("2026-12-19", sunday) == text.format(19, "these games")
+    assert note("2026-12-20") == text.format(20, "some of these games")
+    assert note("2026-12-20", list(monday)[:1]) == text.format(20, "this game")
+    # Monday night is already Tuesday in UTC, but not in ET.
+    assert note("2026-12-21") == note("2026-12-23") == ""
+    assert read(open_recent("no_locks"))["dataAge"] == ""
+    # With no players there is no kickoff to compare.
+    assert read(open_recent(datasets["empty_lock"] | {"data_date": "2026-12-01"}))["dataAge"] == ""
 
 
 def test_no_results_at_all(open_recent, datasets):  # noqa: F811
@@ -353,13 +421,27 @@ def test_search(open_recent, datasets):  # noqa: F811
     assert both and keys() == [key(c) for c in both]
 
     choose(page, search="no such player")
-    expect(page.locator("#listEmpty")).to_have_text(
-        "No players match. Clear the search or choose All."
-    )
+    expect(page.locator("#listEmpty")).to_have_text("No players match. Clear the search.")
     expect(page.locator("#announce")).to_have_text("Search. Showing 0 of 75 players.")
     choose(page, search="", filter="all")
     expect(page.locator("#listEmpty")).to_be_hidden()
     assert len(keys()) == 75
+
+
+def test_empty_message_names_what_would_help(open_recent, datasets):  # noqa: F811
+    page = open_recent("no_locks")
+    missed = next(c for c in pick(datasets["no_locks"], "backtest", 15) if result(c) == "miss")
+    for name, search, wanted in (
+        ("all", "no such player", "Clear the search."),
+        ("pending", "", "Choose All."),
+        ("correct", missed["name"], "Clear the search or choose All."),
+        # Both are set, but only one step would bring anyone back, or both are needed.
+        ("correct", "no such player", "Clear the search."),
+        ("pending", missed["name"], "Choose All."),
+        ("pending", "no such player", "Clear the search and choose All."),
+    ):
+        choose(page, filter=name, search=search)
+        assert read(page)["listEmpty"] == f"No players match. {wanted}"
 
 
 # Text
@@ -443,9 +525,16 @@ def test_loading(page, server, datasets):  # noqa: F811
 
 @pytest.mark.parametrize("width", [320, 360, 390, 1280])
 @pytest.mark.parametrize("name", ["no_locks", "both", "pending"])
-def test_nothing_leaves_the_screen(open_recent, page, width, name):
+def test_nothing_leaves_the_screen(open_recent, page, datasets, width, name):  # noqa: F811
     page.set_viewport_size({"width": width, "height": 844})
-    open_recent(name)
+    data = copy.deepcopy(datasets[name]) | {"data_date": "2026-12-19"}
+    open_recent(data)
+    choose(page, filter="pending", search="no such player")
+    assert bool(read(page)["dataAge"]) == (name != "no_locks")
+    assert bool(read(page)["notLocked"]) == (name == "both")
+    expect(page.locator("#listEmpty")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    choose(page, filter="all", search="")
     for block, _ in read(page)["menu"]:
         choose(page, block)
         assert page.evaluate("document.documentElement.scrollWidth") <= width
