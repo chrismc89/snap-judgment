@@ -13,7 +13,7 @@ from conftest import SNAPSHOT
 from test_cli import add_null_id, drop_mapping
 from test_lock import SUNDAY_2AM, SUNDAY_10AM, WEEK, commit, plan
 
-from snap_judgment import cli, load, lock
+from snap_judgment import cli, load, lock, odds
 from snap_judgment.export import scorecard
 from snap_judgment.join import UnmatchedPlayers
 from snap_judgment.score import summarize
@@ -21,8 +21,8 @@ from snap_judgment.score import summarize
 GAME = "2026_15_NO_TB"
 FIELDS = set(
     "record week game_id kickoff gsis_id name position team opponent home status practice injury "
-    "last_week last_snaps v1 v2 played snaps offense_snaps offense_pct defense_snaps defense_pct "
-    "st_snaps".split()
+    "last_week last_snaps v1 v2 odds played snaps offense_snaps offense_pct defense_snaps "
+    "defense_pct st_snaps".split()
 )
 TOP_LEVEL = set(
     "schema season data_date rule_version tuned_weeks past locked_games left_out calls".split()
@@ -145,7 +145,9 @@ def test_snap_counts_and_percentages(unlocked):
 # Locked or backtest
 
 
-def test_locked_games_leave_the_backtest(season, tables, unlocked, repo):
+def test_locked_games_leave_the_backtest(season, tables, unlocked, repo, monkeypatch):
+    # From this week on, locked rows carry odds too. Earlier locks are tested under "Odds".
+    monkeypatch.setattr(odds, "FIRST_LOCKED_WEEK", WEEK)
     ready = lock_week(season, repo)
     data = export(tables, repo)
     locked, rest = pick(data, record="locked"), pick(data, record="backtest", week=WEEK)
@@ -201,6 +203,30 @@ def test_verified_game_with_no_players_is_listed(season, tables, repo):
     assert {g["week"] for g in data["locked_games"]} == {WEEK}
     assert not pick(data, record="locked")
     assert not ready & {c["game_id"] for c in data["calls"]}
+
+
+# Odds
+
+
+def expected_odds(rows):
+    return [odds.percent(c["status"], c["practice"]) for c in rows]
+
+
+def test_backtest_rows_carry_the_odds(unlocked):
+    assert [c["odds"] for c in unlocked["calls"]] == expected_odds(unlocked["calls"])
+
+
+@pytest.mark.parametrize("first", [None, WEEK])
+def test_locked_odds_start_at_the_first_locked_week(season, tables, repo, monkeypatch, first):
+    if first:
+        monkeypatch.setattr(odds, "FIRST_LOCKED_WEEK", first)
+    lock_week(season, repo)
+    data = export(tables, repo)
+    locked, rest = pick(data, record="locked"), pick(data, record="backtest")
+    assert locked and rest
+    shown = expected_odds(locked) if first else [None] * len(locked)
+    assert [c["odds"] for c in locked] == shown
+    assert [c["odds"] for c in rest] == expected_odds(rest)
 
 
 # Left out

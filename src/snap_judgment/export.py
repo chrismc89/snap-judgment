@@ -6,7 +6,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import lock
+from . import lock, odds
 from .join import build_calls, games, leave_out_unmatched
 from .load import Tables
 from .rules import CURRENT, VERSIONS
@@ -55,6 +55,11 @@ def call_rows(scored: pl.DataFrame) -> list[dict]:
         return known.round().cast(pl.Int64)
 
     counts = ("snaps", "offense_snaps", "defense_snaps", "st_snaps")
+    # Locked weeks before the odds were published show none.
+    early = (pl.col("record") == "locked") & (pl.col("week") < odds.FIRST_LOCKED_WEEK)
+    shown = pl.struct("status", "practice").map_elements(
+        lambda r: odds.percent(r["status"], r["practice"]), return_dtype=pl.Int64
+    )
     # The source gives shares from 0 to 1.
     shares = ("offense_pct", "defense_pct")
     return (
@@ -64,12 +69,13 @@ def call_rows(scored: pl.DataFrame) -> list[dict]:
             *(whole(pl.col(c)).alias(c) for c in counts),
             *(whole(pl.col(c) * 100).alias(c) for c in shares),
             *(pl.struct(call=v, grade=grade(v)).alias(v) for v in VERSIONS),
+            pl.when(~early).then(shown).alias("odds"),
         )
         .select(
             "record", "week", "game_id", "kickoff", "gsis_id", "name", "position", "team",
             "opponent", "home", "status", "practice", "injury", "last_week", "last_snaps",
-            *VERSIONS, "played", "snaps", "offense_snaps", "offense_pct", "defense_snaps",
-            "defense_pct", "st_snaps",
+            *VERSIONS, "odds", "played", "snaps", "offense_snaps", "offense_pct",
+            "defense_snaps", "defense_pct", "st_snaps",
         )
         .to_dicts()
     )  # fmt: skip
