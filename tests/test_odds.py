@@ -4,10 +4,13 @@ import polars as pl
 import pytest
 
 from snap_judgment import odds
+from snap_judgment.export import PAST_SEASONS
 
 
 def test_table_matches_past_seasons(scored):
-    past = scored.filter((pl.col("season") < 2026) & pl.col("played").is_not_null())
+    # The page names these seasons for the odds, taking them from the export.
+    in_past = pl.col("season").is_between(*PAST_SEASONS)
+    past = scored.filter(in_past & pl.col("played").is_not_null())
     # Doubtful players share one rate, whatever they did in practice.
     practice = pl.when(pl.col("status") != "Doubtful").then("practice")
     counts = past.group_by("status", practice.alias("practice")).agg(

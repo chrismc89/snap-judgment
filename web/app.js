@@ -109,6 +109,7 @@ function showFixedParts() {
   $('footerDate').textContent = `, data as of ${date}`;
 
   const { v1, v2, seasons } = data.past;
+  $('oddsSeasons').textContent = range(...seasons);
   $('pastLabel').textContent = `${range(...seasons)} · Backtest on final injury reports`;
   $('pastPct').textContent = pct(v2.correct, v2.calls);
   $('pastText').textContent =
@@ -270,6 +271,8 @@ function cardHtml(row) {
   const injury = row.injury ? ` (${esc(row.injury)})` : '';
   const position = row.position ? `${esc(row.position)} · ` : '';
   // A player who changes teams midweek can have two rows, so the game is part of the key.
+  const odds =
+    row.odds != null ? `<p class="odds">Past odds of playing: <strong>${row.odds}%</strong></p>` : '';
   return `<article class="player" data-key="${esc(row.game_id)} ${esc(row.gsis_id)}">
     <div class="ph">
       <div>
@@ -282,6 +285,7 @@ function cardHtml(row) {
       <div><dt>Called</dt><dd>${CALLS[row[version].call]}</dd></div>
       <div><dt>Actual</dt>${actual}</div>
     </dl>
+    ${odds}
     <details>
       <summary aria-label="Evidence for ${esc(row.name)}">Evidence</summary>
       <div class="det">

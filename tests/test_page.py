@@ -391,6 +391,32 @@ def test_card_text(open_page, datasets):
         assert f"Last practice: {PRACTICE_TEXT[row['practice']]}" in text
 
 
+def test_card_shows_the_exported_odds(open_page, datasets):
+    data = copy.deepcopy(datasets["both"])
+    in_week = [c for c in data["calls"] if c["week"] == 15]
+    locked = next(c for c in in_week if c["record"] == "locked")
+    shown, absent, changed = [c for c in in_week if c["record"] == "backtest"][:3]
+    assert locked["odds"] is None and shown["odds"] is not None
+    del absent["odds"]
+    changed["odds"] = 33  # Not a rate in the table, so the page can't have worked it out.
+    page = open_page(data)
+    for row, expected in ((locked, None), (shown, shown["odds"]), (absent, None), (changed, 33)):
+        choose(page, view_id(row["record"], 15))
+        show_all(page)
+        line = card(page, row).locator(".odds")
+        assert line.all_inner_texts() == (
+            [] if expected is None else [f"Past odds of playing: {expected}%"]
+        )
+
+
+def test_odds_are_explained_with_the_exported_seasons(open_page):
+    text = open_page("no_locks").locator("#method .defs").inner_text()
+    assert (
+        "Odds are how often players with the same game status and last practice status played "
+        "in 2022–2025. They are not a forecast about this player's injury."
+    ) in text
+
+
 def test_one_snap_and_both_sides_of_the_ball(open_page, datasets):
     data = copy.deepcopy(datasets["no_locks"])
     row = max(data["calls"], key=lambda c: (c["week"], c["team"] == "ARI"))
