@@ -1,0 +1,10 @@
+season,week,game_id,kickoff,gsis_id,name,position,team,opponent,home,status,practice,injury,last_week,last_snaps,v1,v2
+2026,16,2026_16_TEN_LV,2026-12-27T21:05:00Z,00-0034973,Maxx Crosby,DE,LV,TEN,true,Questionable,DNP,Shoulder,15,50.0,sits,no_call
+2026,16,2026_16_TEN_LV,2026-12-27T21:05:00Z,00-0039430,James Williams,LB,TEN,LV,false,Questionable,Full,Hamstring,8,10.0,plays,plays
+2026,16,2026_16_TEN_LV,2026-12-27T21:05:00Z,00-0035889,Tommy Townsend,P,TEN,LV,false,Questionable,Limited,Achilles,7,6.0,no_call,no_call
+2026,16,2026_16_SF_KC,2026-12-27T21:25:00Z,00-0036623,Creed Humphrey,C,KC,SF,true,Questionable,Limited,Knee,15,61.0,no_call,no_call
+2026,16,2026_16_SF_KC,2026-12-27T21:25:00Z,00-0034982,Dre Greenlaw,LB,SF,KC,false,Questionable,Limited,Neck,15,54.0,no_call,no_call
+2026,16,2026_16_JAX_DAL,2026-12-28T01:20:00Z,00-0037270,Otito Ogbonnia,DE,DAL,JAX,true,Questionable,Limited,Ankle,15,41.0,no_call,no_call
+2026,16,2026_16_JAX_DAL,2026-12-28T01:20:00Z,00-0037120,Tyler Goodson,RB,DAL,JAX,true,Questionable,Full,Knee,9,22.0,plays,plays
+2026,16,2026_16_JAX_DAL,2026-12-28T01:20:00Z,00-0038118,Daniel Faalele,G,JAX,DAL,false,Questionable,Limited,Ankle,15,32.0,no_call,no_call
+2026,16,2026_16_JAX_DAL,2026-12-28T01:20:00Z,00-0040718,Travis Hunter,CB,JAX,DAL,false,Questionable,Limited,Thumb,15,66.0,no_call,no_call
