@@ -1,0 +1,19 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-28T21:58:50.482785+00:00",
+  "injuries_updated_at": "2026-12-28T17:01:27+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_NYG_DET",
+      "kickoff": "2026-12-29T01:15:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "0cdf1692a9874c9c2f8dca812f848149d96269e01757e8efb5c79e57ba86a090",
+    "injuries.csv": "3a3aba28e72ca88ea8d0c35af18b6df9251abef7f0d5267994e00345c90cb2d6"
+  }
+}
