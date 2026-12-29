@@ -207,6 +207,8 @@ see snap counts, and only the scoring code attaches results. The app itself has 
 - Only Questionable and Doubtful players who took a snap earlier in the season are covered.
 - "Played" means at least one snap of any kind, including special teams, so a correct "plays" call
   doesn't mean the player was useful in fantasy.
+- The Reviewer agent has no edit tools, but it can run shell commands, so only its instructions stop
+  it from changing files.
 
 ## Data and credits
 
