@@ -24,8 +24,23 @@ not practice was right 413 times out of 864 (48%), about a coin flip.
 
 ## Results
 
-These are backtests: the rules applied to past weeks, not calls locked before kickoff. The
-baseline says "plays" for every player who got a call.
+There are two records, never added together. Locked calls were saved and committed to Git before
+kickoff. Backtests apply the same rules to past games. The baseline says "plays" for every player
+who got a call.
+
+### Locked before kickoff
+
+| Weeks | Version | Calls correct | "Always plays" | Players given a call |
+| --- | --- | --- | --- | --- |
+| 2026, week 16 | v2 | 50% (4 / 8) | 50% | 26% |
+| 2026, week 16 | v1 | 38% (5 / 13) | 62% | 42% |
+
+Week 16 is the first locked week, with 10 of its 16 games. v2 only matched the baseline: none of the
+players it covered there was Doubtful, so all eight of its calls were "plays". Eight calls is too few
+to judge it. The other six games weren't locked in time, so they count as backtest. Run
+`uv run snap score --week 16` to reproduce the table.
+
+### Backtest
 
 | Weeks | Version | Calls correct | "Always plays" | Players given a call |
 | --- | --- | --- | --- | --- |
@@ -35,12 +50,11 @@ baseline says "plays" for every player who got a call.
 | 2026, weeks 2–14 | v1 | 76% (289 / 380) | 63% | 43% |
 | 2026, week 15 | v2 | 73% (16 / 22) | 59% | 29% |
 | 2026, week 15 | v1 | 65% (20 / 31) | 58% | 41% |
+| 2026, week 16, games not locked | v2 | 88% (7 / 8) | 50% | 31% |
+| 2026, week 16, games not locked | v1 | 80% (8 / 10) | 50% | 38% |
 
 v2 was chosen using 2026 weeks 2–14, so its score on those weeks is flattering. Run
-`uv run snap backtest` to reproduce the table.
-
-**Locked calls:** locking began with week 16; no results yet. A locked call is saved and committed to Git before kickoff, and is
-reported separately from the backtest.
+`uv run snap backtest` to reproduce the table; it shows weeks 15 and 16 as one line.
 
 ## Past play rate
 
