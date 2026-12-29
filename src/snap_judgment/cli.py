@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from . import export, load, lock
+from . import export, load, lock, play_rate
 from .export import SEASON
 from .join import EASTERN, build_calls, leave_out_unmatched, unmatched
 from .rules import CURRENT, VERSIONS
@@ -62,6 +62,18 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     past = scored.filter(pl.col("season") < 2026)
     if past["season"].n_unique() > 1:
         show("Past seasons combined", past)
+    if SEASON in seasons:
+        this = scored.filter(pl.col("season") == SEASON)
+        first, last = play_rate.SEASONS
+        print(
+            f"\nPast play rates {play_rate.VERSION}, from {first}-{last}. BACKTEST. "
+            "Brier score, lower is better:"
+        )
+        for label, weeks in (
+            ("2026 weeks 2-14", pl.col("week") <= 14),
+            ("2026 weeks 15+", pl.col("week") >= 15),
+        ):
+            print(f"{label:<15}   {play_rate.brier_text(this.filter(weeks))}")
 
 
 def cmd_lock(args: argparse.Namespace) -> None:
@@ -86,9 +98,18 @@ def cmd_lock(args: argparse.Namespace) -> None:
         detail = f"ready: {calls.height} players, {made} calls" if g.ready else g.reason
         when = f"{g.kickoff:%a %b %d %H:%M} ET" if g.kickoff else "time not set"
         print(f"  {when:<19}  {g.game_id:<17} {detail}")
-    for r in plan.calls.filter(pl.col(CURRENT) != "no_call").iter_rows(named=True):
+    called = pl.col(CURRENT) != "no_call"
+    rated = args.week >= play_rate.FIRST_LOCKED_WEEK
+    if rated:
+        listed, width = plan.calls.sort(called, descending=True, maintain_order=True), 7
+    else:
+        listed, width = plan.calls.filter(called), 6
+    for r in listed.iter_rows(named=True):
         why = f"{r['status']}, practice: {r['practice'] or 'none listed'}"
-        print(f"    {r[CURRENT]:<6} {r['name']} ({r['position']}, {r['team']}): {why}")
+        if rated:
+            why += f", past play rate {play_rate.play_rate(r['status'], r['practice'])}%"
+        call = r[CURRENT].replace("_", " ")
+        print(f"    {call:<{width}} {r['name']} ({r['position']}, {r['team']}): {why}")
     for w in plan.warnings:
         print(f"  WARNING: {w}")
     blocked = [f"{g.game_id} ({g.reason})" for g in plan.games if not g.ready]
@@ -152,14 +173,20 @@ def cmd_export(args: argparse.Namespace) -> None:
     path = export.write(data)
 
     # Totals of the rows just written, not a second calculation from the tables.
-    schema = {"record": pl.String, "played": pl.Boolean} | dict.fromkeys(VERSIONS, pl.String)
-    rows = [
-        {"record": c["record"], "played": c["played"]} | {v: c[v]["call"] for v in VERSIONS}
-        for c in data["calls"]
-    ]
+    fields = {
+        "record": pl.String, "status": pl.String, "practice": pl.String,
+        "played": pl.Boolean, "play_rate": pl.Int64,
+    }  # fmt: skip
+    schema = fields | dict.fromkeys(VERSIONS, pl.String)
+    rows = [{f: c[f] for f in fields} | {v: c[v]["call"] for v in VERSIONS} for c in data["calls"]]
     calls = pl.DataFrame(rows, schema=schema)
     for record in ("locked", "backtest"):
         show(f"{SEASON} {record}", calls.filter(pl.col("record") == record))
+    rated = calls.filter(pl.col("record") == "locked", pl.col("play_rate").is_not_null())
+    print(
+        f"Past play rates {play_rate.VERSION}, {SEASON} LOCKED from week "
+        f"{play_rate.FIRST_LOCKED_WEEK}: {play_rate.brier_text(rated).lstrip()}"
+    )
     show_ungraded(data["left_out"], "left out, not graded")
     print(f"Saved {path}")
 

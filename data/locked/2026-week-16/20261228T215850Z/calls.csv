@@ -1,0 +1,6 @@
+season,week,game_id,kickoff,gsis_id,name,position,team,opponent,home,status,practice,injury,last_week,last_snaps,v1,v2
+2026,16,2026_16_NYG_DET,2026-12-29T01:15:00Z,00-0036963,Amon-Ra St. Brown,WR,DET,NYG,true,Questionable,Limited,Ribs,15,24.0,no_call,no_call
+2026,16,2026_16_NYG_DET,2026-12-29T01:15:00Z,00-0037414,Devin Cochran,T,DET,NYG,true,Questionable,Limited,Knee,14,66.0,no_call,no_call
+2026,16,2026_16_NYG_DET,2026-12-29T01:15:00Z,00-0037197,Isiah Pacheco,RB,DET,NYG,true,Questionable,Limited,Ankle,14,31.0,no_call,no_call
+2026,16,2026_16_NYG_DET,2026-12-29T01:15:00Z,00-0038660,Trevor Nowaske,LB,DET,NYG,true,Questionable,DNP,Illness,15,55.0,sits,no_call
+2026,16,2026_16_NYG_DET,2026-12-29T01:15:00Z,00-0038940,Tyler Lacy,DE,DET,NYG,true,Questionable,Limited,Shoulder,13,38.0,no_call,no_call

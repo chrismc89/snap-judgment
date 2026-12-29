@@ -1,0 +1,27 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-27T19:44:51.810344+00:00",
+  "injuries_updated_at": "2026-12-27T17:01:15+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_TEN_LV",
+      "kickoff": "2026-12-27T21:05:00+00:00"
+    },
+    {
+      "game_id": "2026_16_SF_KC",
+      "kickoff": "2026-12-27T21:25:00+00:00"
+    },
+    {
+      "game_id": "2026_16_JAX_DAL",
+      "kickoff": "2026-12-28T01:20:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "62bb27614e005008a1f9fef1f721bc1c06e8f759bb1b7aaccf3731e46fad05a4",
+    "injuries.csv": "3a3aba28e72ca88ea8d0c35af18b6df9251abef7f0d5267994e00345c90cb2d6"
+  }
+}

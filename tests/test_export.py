@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+from collections import Counter
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -10,8 +11,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 from conftest import SNAPSHOT
-from test_cli import add_null_id, drop_mapping
+from test_cli import add_null_id, drop_mapping, renumber
 from test_lock import SUNDAY_2AM, SUNDAY_10AM, WEEK, commit, plan
+from test_play_rate import SHOWN
 
 from snap_judgment import cli, load, lock
 from snap_judgment.export import scorecard
@@ -22,7 +24,7 @@ GAME = "2026_15_NO_TB"
 FIELDS = set(
     "record week game_id kickoff gsis_id name position team opponent home status practice injury "
     "last_week last_snaps v1 v2 played snaps offense_snaps offense_pct defense_snaps defense_pct "
-    "st_snaps".split()
+    "st_snaps play_rate".split()
 )
 TOP_LEVEL = set(
     "schema season data_date rule_version tuned_weeks past locked_games left_out calls".split()
@@ -153,8 +155,12 @@ def test_locked_games_leave_the_backtest(season, tables, unlocked, repo):
     assert {c["game_id"] for c in locked} <= ready
     assert not ready & {c["game_id"] for c in rest}
     assert locked and rest and len(locked) + len(rest) == 75
-    # Apart from the label, a lock and a backtest on the same data describe a player identically.
-    assert [c | {"record": "backtest"} for c in data["calls"]] == unlocked["calls"]
+    # Locked before the rates were published.
+    assert all(c["play_rate"] is None for c in locked)
+    # Apart from that and the label, a lock and a backtest on the same data describe a player
+    # identically.
+    same = {"record": "backtest", "play_rate": None}
+    assert [c | same for c in data["calls"]] == [c | same for c in unlocked["calls"]]
 
 
 def test_locked_rows_are_pending_on_a_snapshot_older_than_the_week(season, tables, repo):
@@ -201,6 +207,58 @@ def test_verified_game_with_no_players_is_listed(season, tables, repo):
     assert {g["week"] for g in data["locked_games"]} == {WEEK}
     assert not pick(data, record="locked")
     assert not ready & {c["game_id"] for c in data["calls"]}
+
+
+# Past play rates
+
+
+def rate_for(row):
+    return SHOWN[row["status"], row["practice"]]
+
+
+def lock_as(season, week, repo, when=SUNDAY_10AM):
+    """Lock week 15's games under another week number."""
+    p = lock.plan_lock(renumber(season, week), 2026, week, SUNDAY_10AM, SUNDAY_2AM, root=repo)
+    lock.write_lock(p, repo)
+    commit(repo, when)
+
+
+def test_every_backtest_row_has_a_rate(unlocked):
+    assert all(type(c["play_rate"]) is int for c in unlocked["calls"])
+    assert all(c["play_rate"] == rate_for(c) for c in unlocked["calls"])
+    tuned = Counter(c["play_rate"] for c in unlocked["calls"] if c["week"] <= 14)
+    assert tuned == {78: 206, 70: 508, 52: 117, 68: 3, 1: 57}
+
+
+@pytest.mark.parametrize("week", [15, 16, 17])
+def test_locked_rows_have_a_rate_from_week_17(season, tables, repo, week):
+    lock_as(season, week, repo)
+    data = export(renumber(tables, week), repo)
+    locked, rest = (pick(data, record=r, week=week) for r in ("locked", "backtest"))
+    assert locked and rest and len(locked) + len(rest) == 75
+    assert [c["play_rate"] for c in locked] == [rate_for(c) if week == 17 else None for c in locked]
+    assert [c["play_rate"] for c in rest] == [rate_for(c) for c in rest]
+
+
+@pytest.mark.parametrize("week", [16, 17])
+def test_late_lock_has_a_rate_as_backtest(season, tables, repo, week):
+    lock_as(season, week, repo, when=SUNDAY_10AM + timedelta(hours=4))
+    rows = pick(export(renumber(tables, week), repo), game_id=GAME)
+    assert {c["record"] for c in rows} == {"backtest"}
+    assert [c["play_rate"] for c in rows] == [rate_for(c) for c in rows]
+
+
+def test_practice_not_listed_survives_the_lock_file(season, tables, repo):
+    """The source has both nulls and blanks, and the lock is a CSV file."""
+    game = THIS_WEEK & pl.col("team").is_in(["NO", "TB"])
+    blank = pl.when(game & (pl.col("team") == "NO")).then(pl.lit(" "))
+    blank = blank.when(game).then(None).otherwise(pl.col("practice_status"))
+    changed = replace(season, injuries=season.injuries.with_columns(practice_status=blank))
+    lock_as(changed, 17, repo)
+    rows = pick(export(renumber(tables, 17), repo), game_id=GAME, status="Questionable")
+    assert {c["team"] for c in rows} == {"NO", "TB"}
+    for c in rows:
+        assert (c["record"], c["practice"], c["play_rate"]) == ("locked", None, 68)
 
 
 # Left out
@@ -286,6 +344,53 @@ def test_command_writes_only_the_same_json_each_time(season, unlocked, repo, sna
     assert message == ""
     assert f"WARNING: 20261220T150000Z: {GAME} was committed after kickoff" in out
     assert "2026 locked" in out and "249/285" not in out
+
+
+@pytest.mark.parametrize(
+    ("week", "state"),
+    [(None, "played"), (16, "played"), (17, "waiting"), (17, "half"), (17, "played")],
+)
+def test_command_scores_locked_rates_from_week_17(season, tables, repo, snap_export, week, state):
+    folder, run = snap_export
+    now = renumber(tables, week or WEEK)
+    if state == "waiting":
+        this_week = (pl.col("season") == 2026) & (pl.col("week") == week)
+        now = replace(now, snaps=now.snaps.filter(~this_week))
+    elif state == "half":
+        now = replace(now, snaps=now.snaps.filter(pl.col("game_id") != GAME))
+    for name in ("injuries", "schedules", "snaps", "players"):
+        getattr(now, name).write_parquet(folder / f"{name}.parquet")
+    commit(repo, SUNDAY_2AM)
+    if week:
+        (repo / "data/locked").mkdir()
+        lock_as(season, week, repo / "data/locked")
+    message, out, page = run()
+    assert message == ""
+    [line] = [row for row in out.splitlines() if row.startswith("Past play rates")]
+    start, _, result = line.partition(": ")
+    assert start == "Past play rates r1, 2026 LOCKED from week 17"
+
+    rows = pick(json.loads(page), record="locked") if week == 17 else []
+    done = [c for c in rows if c["played"] is not None]
+    pending = f"   pending {len(rows) - len(done)}" if len(rows) > len(done) else ""
+    assert bool(pending) == (state in ("waiting", "half"))
+    if not done:
+        assert result == "no graded players yet" + pending
+        return
+    exact = {"Full": 770 / 982, "Limited": 2196 / 3143, None: 65 / 95, "DNP": 451 / 864}
+
+    def score(questionable, doubtful):
+        chances = [
+            doubtful if c["status"] == "Doubtful" else questionable(c["practice"]) for c in done
+        ]
+        pairs = zip(chances, done, strict=True)
+        return f"{sum((p - c['played']) ** 2 for p, c in pairs) / len(done):.3f}"
+
+    assert result == (
+        f"{len(done)} players   by group {score(exact.get, 3 / 519)}   "
+        f"status alone {score(lambda _: 3482 / 5084, 3 / 519)}   "
+        f"one overall rate {score(lambda _: 3485 / 5603, 3485 / 5603)}{pending}"
+    )
 
 
 @pytest.mark.parametrize("how", ["uncommitted", "edited", "recommitted", "no_2022"])

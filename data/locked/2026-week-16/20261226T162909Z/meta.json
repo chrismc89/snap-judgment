@@ -1,0 +1,23 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-26T16:29:09.330173+00:00",
+  "injuries_updated_at": "2026-12-26T07:01:17+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_CIN_IND",
+      "kickoff": "2026-12-26T21:30:00+00:00"
+    },
+    {
+      "game_id": "2026_16_WAS_MIN",
+      "kickoff": "2026-12-27T01:00:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "44bd5bc1592b241a891cbfd7f352937f7fd5f29e1f3087819fdb8db1074844bb",
+    "injuries.csv": "e174ef5431dc0d2a3b956572a2a4e36717681fdd2fcc7fd1f6c6e22a4ba02052"
+  }
+}

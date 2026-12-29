@@ -391,6 +391,35 @@ def test_card_text(open_page, datasets):
         assert f"Last practice: {PRACTICE_TEXT[row['practice']]}" in text
 
 
+@pytest.mark.parametrize("record", ["locked", "backtest"])
+def test_past_play_rate_comes_from_the_data(open_page, datasets, record):
+    data = copy.deepcopy(datasets["both"])
+    rows = [c for c in data["calls"] if (c["record"], c["week"]) == (record, 15)]
+    # Rates no listing really has, so a page that worked them out would differ.
+    rows[0]["play_rate"], rows[1]["play_rate"], rows[2]["play_rate"] = 43, 0, None
+    del rows[3]["play_rate"]
+    page = open_page(data)
+    choose(page, view_id(record, 15))
+    show_all(page)
+    for row, percent in zip(rows, ("43%", "0%", None, None), strict=False):
+        text = card(page, row).text_content()
+        if percent is None:
+            assert "Past play rate" not in text
+        else:
+            shown = card(page, row).get_by_text(f"Past play rate: {percent}", exact=True)
+            expect(shown).to_be_visible()
+            assert text.index("Called") < text.index("Past play rate") < text.index("Evidence")
+
+
+def test_past_play_rate_is_explained(open_page):
+    line = open_page("no_locks").locator("#method p", has_text="Past play rate:")
+    expect(line).to_have_text(
+        "Past play rate: how often Questionable players with the same last practice status, or all "
+        "Doubtful players, played in past seasons. It is history for similar listings, not a "
+        "forecast about this injury."
+    )
+
+
 def test_one_snap_and_both_sides_of_the_ball(open_page, datasets):
     data = copy.deepcopy(datasets["no_locks"])
     row = max(data["calls"], key=lambda c: (c["week"], c["team"] == "ARI"))

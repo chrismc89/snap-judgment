@@ -33,6 +33,9 @@ or Doubtful, then grades it against real snap counts. These tools read its publi
 - Pass on anything in `notes`.
 - Report only what the tools return. If a player, week or result is missing, pending or not graded,
   say so. Don't fill the gap with your own prediction or with injury news.
+- `past_play_rate` is how often players with a similar listing played in 2022–2025. It is not a
+  forecast about this player or his injury. If it is missing, none was published, so don't work
+  one out.
 - Give no betting advice, odds or wagers.
 """
 
@@ -103,14 +106,18 @@ def is_tuned(data: dict, week: int) -> bool:
 
 def show(row: dict) -> dict:
     """One published row, with its evidence and result in words."""
-    shown = {k: v for k, v in row.items() if k not in ("gsis_id", "played")}
+    shown = {k: v for k, v in row.items() if k not in ("gsis_id", "played", "play_rate")}
+    if row.get("play_rate") is not None:
+        # Text, so that 1% can't be read as 1.
+        shown["past_play_rate"] = f"{row['play_rate']}%"
     practice = PRACTICE.get(row["practice"], row["practice"])
     return shown | {"practice": practice, "result": RESULTS[row["played"]]}
 
 
 def show_short(row: dict) -> dict:
     fields = ("record", "name", "position", "team", "opponent", "status", "practice", "injury")
-    return {k: v for k, v in show(row).items() if k in (*fields, *VERSIONS, "result")}
+    results = (*VERSIONS, "past_play_rate", "result")
+    return {k: v for k, v in show(row).items() if k in (*fields, *results)}
 
 
 def answer(data: dict, rows: list[dict], left_out: list[dict], notes: list[str], **found) -> dict:
@@ -208,6 +215,7 @@ def find_player(name: str, team: str | None = None, week: int | None = None) -> 
     the user which one, or call again with a fuller name or his `team`. `team` is an abbreviation
     such as NE or KC, and picks the player; `week` limits the rows. A `result` of "pending" means
     his snap counts aren't in yet. Players under `not_graded` have no call, for the reason given.
+    `past_play_rate` is how often players with a similar listing played in 2022–2025.
     """
     data = load()
     wanted, code = plain(name), team_code(data, team)
@@ -268,7 +276,7 @@ def week_calls(week: int, team: str | None = None, include_no_call: bool = False
     `locked` and `backtest` are separate records. `no_call_players` counts the players v2 made no
     call on; set `include_no_call` to list them too. `team` is an abbreviation such as NE or KC.
     For the week's score, use `track_record` instead of counting these rows. For snap counts, use
-    `find_player`.
+    `find_player`. `past_play_rate` is how often players with a similar listing played in 2022–2025.
     """
     data = load()
     code = team_code(data, team)
