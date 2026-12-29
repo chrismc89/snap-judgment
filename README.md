@@ -180,7 +180,8 @@ agents. Chris approves each task before it is built, and every lock, merge and d
 
 The first version of the pipeline was built in the main Claude Code session, then checked by the
 Reviewer. The agent team handled the tasks after that, in [`docs/tasks/`](docs/tasks/). The latest
-is the [past play rate](docs/tasks/06-play-rate.md).
+is the [past play rate](docs/tasks/06-play-rate.md). It began with requirements drafted in
+Perplexity; the Claude Code agents then planned, built and reviewed it.
 
 **One example:** the [scorecard page task](docs/tasks/03-scorecard-page.md). The Reviewer failed the
 Builder's first version because it scrolled sideways on narrow phones and made a claim that wasn't
