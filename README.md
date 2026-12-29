@@ -39,8 +39,8 @@ baseline says "plays" for every player who got a call.
 v2 was chosen using 2026 weeks 2–14, so its score on those weeks is flattering. Run
 `uv run snap backtest` to reproduce the table.
 
-**Locked calls:** locking began with week 16; no results published yet. A locked call is saved and
-committed to Git before kickoff, and is reported separately from the backtest.
+**Locked calls:** locking began with week 16; no results yet. A locked call is saved and committed to Git before kickoff, and is
+reported separately from the backtest.
 
 ## Past play rate
 
