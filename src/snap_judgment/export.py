@@ -9,6 +9,7 @@ import polars as pl
 from . import lock
 from .join import build_calls, games, leave_out_unmatched
 from .load import Tables
+from .play_rate import FIRST_LOCKED_WEEK, play_rate
 from .rules import CURRENT, VERSIONS
 from .score import attach_outcomes, finished_games, grade, summarize
 
@@ -48,6 +49,13 @@ def past_totals(tables: Tables) -> dict:
     return {"seasons": list(PAST_SEASONS), **totals}
 
 
+def published_rate(row: dict) -> int | None:
+    """Null for a call locked before the rates were published."""
+    if row["record"] == "locked" and row["week"] < FIRST_LOCKED_WEEK:
+        return None
+    return play_rate(row["status"], row["practice"])
+
+
 def call_rows(scored: pl.DataFrame) -> list[dict]:
     def whole(value: pl.Expr) -> pl.Expr:
         """Null while pending, even if the game is half loaded; 0 if he didn't play."""
@@ -57,7 +65,7 @@ def call_rows(scored: pl.DataFrame) -> list[dict]:
     counts = ("snaps", "offense_snaps", "defense_snaps", "st_snaps")
     # The source gives shares from 0 to 1.
     shares = ("offense_pct", "defense_pct")
-    return (
+    rows = (
         scored.sort("week", "kickoff", "game_id", "team", "name", "gsis_id", nulls_last=True)
         .with_columns(
             pl.col("last_snaps").cast(pl.Int64),
@@ -73,6 +81,7 @@ def call_rows(scored: pl.DataFrame) -> list[dict]:
         )
         .to_dicts()
     )  # fmt: skip
+    return [row | {"play_rate": published_rate(row)} for row in rows]
 
 
 def scorecard(tables: Tables, data_date: str, root: Path = lock.LOCK_ROOT) -> dict:

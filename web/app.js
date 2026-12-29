@@ -269,6 +269,8 @@ function cardHtml(row) {
   const actual = actualLines(row).map((line) => `<dd>${line}</dd>`).join('');
   const injury = row.injury ? ` (${esc(row.injury)})` : '';
   const position = row.position ? `${esc(row.position)} · ` : '';
+  // Older data has no play_rate, and calls locked before the rates were published have null.
+  const rate = row.play_rate == null ? '' : `<p class="small">Past play rate: ${row.play_rate}%</p>`;
   // A player who changes teams midweek can have two rows, so the game is part of the key.
   return `<article class="player" data-key="${esc(row.game_id)} ${esc(row.gsis_id)}">
     <div class="ph">
@@ -282,6 +284,7 @@ function cardHtml(row) {
       <div><dt>Called</dt><dd>${CALLS[row[version].call]}</dd></div>
       <div><dt>Actual</dt>${actual}</div>
     </dl>
+    ${rate}
     <details>
       <summary aria-label="Evidence for ${esc(row.name)}">Evidence</summary>
       <div class="det">
