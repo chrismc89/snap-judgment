@@ -28,7 +28,7 @@ The challenge’s agents build the app; they don’t need to run inside it. That
 | No novelty agents, no unproven claims | No agents inside the app; every number comes from the data |
 | Sample or authorized data | Public nflverse data, credited; no logos or team marks |
 | Keys out of Git, permissions limited | The app needs no keys; `.env` in `.gitignore` anyway; each agent gets only the tools it needs |
-| Required: GitHub repo + 30–60 sec recording | Repo with README; 45-second demo below |
+| Required: GitHub repo + 30–60 sec recording | Repo with README; 50-second demo below |
 | Bonus: live link | Static scorecard page on AWS Amplify |
 | Original work, no copyright infringement | Own design and rules; no logos, headshots or team marks |
 
@@ -254,7 +254,7 @@ The week 16 lock is the one deadline that can't move, so the pipeline and lock c
 | Dec 25–26 | Scoring and backtest, with unit tests; score week 15 | Tests reproduce both results tables |
 | Dec 27–28 | Connect the showcase page to `scorecard.json`; make the wording fixes | Playwright: totals match Python, filters work, load failure handled, no console errors, readable on a phone |
 | Dec 29–30 | Score week 16; deploy to AWS Amplify | All week 16 games have snap counts; live link works without sign-in |
-| Dec 31–Jan 1 | README, 45-second recording, make the repo public, submit | Setup works from a fresh clone; links open when signed out |
+| Dec 31–Jan 1 | README, 50-second recording, make the repo public, submit | Setup works from a fresh clone; links open when signed out |
 
 **Week 16 lock schedule** (Eastern time)
 
@@ -274,14 +274,14 @@ The week 16 lock is the one deadline that can't move, so the pipeline and lock c
 
 ## Demo script
 
-45 seconds, within the challenge’s 30–60 second limit.
+About 50 seconds, within the challenge’s 30–60 second limit.
 
 | Time | On screen | Voiceover |
 | --- | --- | --- |
-| 0:00–0:08 | Scorecard page, season to date | "Questionable tells you little. Snap Judgment makes a call and grades it against real snap counts." |
-| 0:08–0:20 | Switch to week 16, open a correct call and a miss | "Here's week 16, locked in Git before kickoff. Every call shows its evidence, and the misses stay on the board." |
-| 0:20–0:35 | Claude Code: Planner task, Builder diff, Reviewer test run | "A Planner, a Builder and a Reviewer built it in small steps. I approved every change." |
-| 0:35–0:45 | v1/v2 switch on the scorecard | "One of our rules was a coin flip, so we dropped it. Repo link below." |
+| 0:00–0:08 | Scorecard page, season to date | "Questionable tells you little. Snap Judgment makes a call, then grades it against real snap counts." |
+| 0:08–0:26 | Switch to week 16, open a correct call (Dillon Thieneman) and a miss (Zavier Scott) | "In week 16, we locked ten of sixteen games before kickoff. The current rules got four of eight, no better than always guessing 'plays'. The misses stay on the board." |
+| 0:26–0:40 | Claude Code: Planner task, Builder changes, Reviewer report | "Claude Code built the first pipeline. Then a Planner, a Builder and a Reviewer built the rest, and I approved each task." |
+| 0:40–0:50 | v1/v2 switch on the scorecard | "One early rule was a coin flip, so we dropped it. The repo link is below." |
 
 ## README outline
 
