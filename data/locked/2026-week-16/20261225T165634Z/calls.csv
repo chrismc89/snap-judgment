@@ -1,0 +1,4 @@
+season,week,game_id,kickoff,gsis_id,name,position,team,opponent,home,status,practice,injury,last_week,last_snaps,v1,v2
+2026,16,2026_16_BUF_DEN,2026-12-25T21:30:00Z,00-0036914,Greg Rousseau,LB,BUF,DEN,false,Questionable,Limited,Knee,13,40.0,no_call,no_call
+2026,16,2026_16_BUF_DEN,2026-12-25T21:30:00Z,00-0035763,Malcolm Roach,DT,DEN,BUF,true,Questionable,DNP,Illness,15,39.0,sits,no_call
+2026,16,2026_16_BUF_DEN,2026-12-25T21:30:00Z,00-0034847,Mike McGlinchey,T,DEN,BUF,true,Questionable,Full,Ankle,15,12.0,plays,plays

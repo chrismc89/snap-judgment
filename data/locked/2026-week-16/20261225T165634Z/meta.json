@@ -1,0 +1,19 @@
+{
+  "season": 2026,
+  "week": 16,
+  "locked_at": "2026-12-25T16:56:34.242812+00:00",
+  "injuries_updated_at": "2026-12-25T07:01:14+00:00",
+  "rule_version": "v2",
+  "games": [
+    {
+      "game_id": "2026_16_BUF_DEN",
+      "kickoff": "2026-12-25T21:30:00+00:00"
+    }
+  ],
+  "left_out": [],
+  "warnings": [],
+  "sha256": {
+    "calls.csv": "b0d55dfae8f8dcf9f5e9d73fabcbb48aa5218eccd132c0239929078c5f2c12b7",
+    "injuries.csv": "b0aaa23d6b8619b3007ffe8599514dbc6aa2f020249bf729f6e40dc3c6995609"
+  }
+}

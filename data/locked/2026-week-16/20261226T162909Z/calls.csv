@@ -1,0 +1,7 @@
+season,week,game_id,kickoff,gsis_id,name,position,team,opponent,home,status,practice,injury,last_week,last_snaps,v1,v2
+2026,16,2026_16_CIN_IND,2026-12-26T21:30:00Z,00-0038597,Chase Brown,RB,CIN,IND,false,Questionable,Full,Ankle,15,45.0,plays,plays
+2026,16,2026_16_CIN_IND,2026-12-26T21:30:00Z,00-0041069,Colbie Young,WR,CIN,IND,false,Questionable,Limited,Ribs,15,28.0,no_call,no_call
+2026,16,2026_16_CIN_IND,2026-12-26T21:30:00Z,00-0033523,Jonathan Allen,DT,CIN,IND,false,Questionable,DNP,Not injury related - resting player,15,42.0,sits,no_call
+2026,16,2026_16_CIN_IND,2026-12-26T21:30:00Z,00-0034754,Oren Burks,LB,CIN,IND,false,Questionable,Full,Groin,10,15.0,plays,plays
+2026,16,2026_16_WAS_MIN,2026-12-27T01:00:00Z,00-0035795,James Pierre,CB,MIN,WAS,true,Questionable,Full,Concussion,15,27.0,plays,plays
+2026,16,2026_16_WAS_MIN,2026-12-27T01:00:00Z,00-0034302,Frankie Luvu,LB,WAS,MIN,false,Questionable,Limited,Ankle,15,76.0,no_call,no_call
