@@ -26,6 +26,41 @@ RESULT_TEXT = {
 PRACTICE_TEXT = {
     "Full": "Full", "Limited": "Limited", "DNP": "Did not practice", None: "None listed",
 }  # fmt: skip
+# City, then nickname. Typed here as well, so a wrong name in the page can't pass.
+TEAMS = {
+    "ARI": ("Arizona", "Cardinals"),
+    "ATL": ("Atlanta", "Falcons"),
+    "BAL": ("Baltimore", "Ravens"),
+    "BUF": ("Buffalo", "Bills"),
+    "CAR": ("Carolina", "Panthers"),
+    "CHI": ("Chicago", "Bears"),
+    "CIN": ("Cincinnati", "Bengals"),
+    "CLE": ("Cleveland", "Browns"),
+    "DAL": ("Dallas", "Cowboys"),
+    "DEN": ("Denver", "Broncos"),
+    "DET": ("Detroit", "Lions"),
+    "GB": ("Green Bay", "Packers"),
+    "HOU": ("Houston", "Texans"),
+    "IND": ("Indianapolis", "Colts"),
+    "JAX": ("Jacksonville", "Jaguars"),
+    "KC": ("Kansas City", "Chiefs"),
+    "LA": ("Los Angeles", "Rams"),
+    "LAC": ("Los Angeles", "Chargers"),
+    "LV": ("Las Vegas", "Raiders"),
+    "MIA": ("Miami", "Dolphins"),
+    "MIN": ("Minnesota", "Vikings"),
+    "NE": ("New England", "Patriots"),
+    "NO": ("New Orleans", "Saints"),
+    "NYG": ("New York", "Giants"),
+    "NYJ": ("New York", "Jets"),
+    "PHI": ("Philadelphia", "Eagles"),
+    "PIT": ("Pittsburgh", "Steelers"),
+    "SEA": ("Seattle", "Seahawks"),
+    "SF": ("San Francisco", "49ers"),
+    "TB": ("Tampa Bay", "Buccaneers"),
+    "TEN": ("Tennessee", "Titans"),
+    "WAS": ("Washington", "Commanders"),
+}
 
 # Everything the tests compare, read in one round trip.
 READ_PAGE = """() => {
@@ -120,6 +155,18 @@ def choose(page, view=None, version=None, filter=None):
 def show_all(page):
     while page.locator("#more").is_visible():
         page.click("#more")
+
+
+def team_name(team):
+    return " ".join(TEAMS.get(team, (team,)))
+
+
+def nickname(team):
+    return TEAMS.get(team, (team,))[-1]
+
+
+def matchup(row):
+    return f"{nickname(row['team'])} {'vs' if row['home'] else '@'} {nickname(row['opponent'])}"
 
 
 def card(page, row):
@@ -384,7 +431,7 @@ def test_card_text(open_page, datasets):
         shown = card(page, row)
         shown.locator("summary").click()
         text = shown.inner_text()
-        assert f"{row['team']} {'vs' if row['home'] else '@'} {row['opponent']} · Week 15" in text
+        assert f"{row['position']} · {matchup(row)} · Week 15" in text
         assert shown.locator("dl div").nth(1).locator("dd").all_inner_texts() == actual(row)
         snaps = f"{row['last_snaps']} snap{'s' * (row['last_snaps'] != 1)}"
         assert f"Last game: Week {row['last_week']}, {snaps}" in text
@@ -455,14 +502,17 @@ def test_left_out_players_are_named_in_their_own_view(open_page, datasets):
         choose(page, view)
         expect(page.locator("#leftOut")).to_be_visible()
         assert page.evaluate(READ_PAGE)["leftOut"] == (
-            f"1 player not graded: {lost['name']}, {lost['team']}, week {WEEK} (no snap-count ID)."
+            f"1 player not graded: {lost['name']}, {nickname(lost['team'])}, week {WEEK} "
+            "(no snap-count ID)."
         )
     choose(page, "backtest-15")
     expect(page.locator("#leftOut")).to_be_hidden()
 
     page = open_page("left_out")
     choose(page, "backtest-15")
-    expect(page.locator("#leftOut")).to_contain_text("not graded: unnamed player (NO), NO, week 15")
+    expect(page.locator("#leftOut")).to_contain_text(
+        "not graded: unnamed player (NO), Saints, week 15"
+    )
 
 
 # States
@@ -502,7 +552,7 @@ def test_loading(page, server, datasets):
 
 def test_no_locks_yet(open_page):
     page = open_page("no_locks")
-    option = page.locator("option[value=locked-season]")
+    option = page.locator("#view option[value=locked-season]")
     assert option.text_content() == "Season to date · Locked before kickoff (no games yet)"
     assert option.is_disabled()
 
@@ -727,7 +777,7 @@ def teams_of(game_id):
 
 
 def game_text(game_id):
-    return " @ ".join(teams_of(game_id))
+    return " @ ".join(map(nickname, teams_of(game_id)))
 
 
 def views_of(data):
@@ -774,15 +824,16 @@ def test_each_game_and_team_shows_its_own_players(open_page, datasets, name):
     for record, week, rows, games in views_of(datasets[name]):
         choose(page, view_id(record, week))
         seen.add((record, week is None))
-        teams = sorted({t for g in games for t in teams_of(g)})
-        assert page.eval_on_selector_all("#team option", OPTIONS) == ["All teams", *teams]
+        teams = sorted({t for g in games for t in teams_of(g)}, key=team_name)
+        texts = ["All teams", *map(team_name, teams)]
+        assert page.eval_on_selector_all("#team option", OPTIONS) == texts
         label = page.locator("#headlineRecord").inner_text()
         if week is None:
             assert page.eval_on_selector_all("#game option", OPTIONS) == ["Pick a week first"]
             expect(page.locator("#game")).to_be_disabled()
             for team in teams:
                 page.select_option("#team", team)
-                assert page.locator("#sheetRecord").inner_text() == f"{label} · {team}"
+                assert page.locator("#sheetRecord").inner_text() == f"{label} · {nickname(team)}"
                 assert_sheet_shows(page, [r for r in rows if r["team"] == team])
         else:
             expect(page.locator("#game")).to_be_enabled()
@@ -825,7 +876,7 @@ def test_buttons_and_show_more_follow_the_team(open_page, datasets, version):
 
 def test_scores_ignore_the_team_and_game(open_page, datasets):
     page = open_page("both")
-    line = "Team and game change only the cards below, not the scores above."
+    line = "View also changes the scores above. Team and Game change only the cards below."
     expect(page.get_by_text(line, exact=True)).to_be_visible()
     for record, week, _, games in views_of(datasets["both"]):
         if week not in (None, WEEK):
@@ -878,8 +929,8 @@ def test_choices_reset_each_other_and_follow_the_view(open_page, datasets):
     page.select_option("#team", gone)
     choose(page, "backtest-15")
     assert chosen() == (gone, "")
-    assert page.locator("#sheetRecord").inner_text().endswith(f" · {gone}")
-    expect(page.locator("#announce")).to_contain_text(f"%. {gone}. ")
+    assert page.locator("#sheetRecord").inner_text().endswith(f" · {nickname(gone)}")
+    expect(page.locator("#announce")).to_contain_text(f"%. {team_name(gone)}. ")
     choose(page, view_id("backtest", week))
     assert chosen() == ("", "")
     rows = [c for c in datasets["both"]["calls"] if c["week"] == week]
@@ -938,7 +989,7 @@ def test_lists_come_from_the_game_ids(open_page, datasets):
     choose(page, "backtest-15")
     teams = page.eval_on_selector_all("#team option", OPTIONS)
     games = page.eval_on_selector_all("#game option", OPTIONS)
-    assert {"<i>", "ZZZ"} < set(teams) and not set(teams_of(GAME)) & set(teams)
+    assert {"<i>", "ZZZ"} < set(teams) and not set(map(team_name, teams_of(GAME))) & set(teams)
     assert "<i> @ ZZZ" in games and game_text(GAME) not in games
     page.select_option("#game", changed)
     assert_sheet_shows(page, rows)
@@ -964,8 +1015,8 @@ def test_dropdowns_by_keyboard_and_screen_reader(open_page, datasets):
         )
 
     rows, games = views["backtest", None]
-    first = min(t for g in games for t in teams_of(g))
-    press("Team", "ArrowDown", first, first, [r for r in rows if r["team"] == first])
+    first = min((t for g in games for t in teams_of(g)), key=team_name)
+    press("Team", "ArrowDown", first, team_name(first), [r for r in rows if r["team"] == first])
     press("Team", "Home", "", "All teams", rows)
 
     choose(page, "backtest-15")
@@ -990,7 +1041,7 @@ def test_dropdowns_fit_and_stay_readable(open_page, page, datasets, scheme):
     ):  # fmt: skip
         choose(page, view)
         page.select_option(select, index=1)
-        for box in ("#team", "#game"):
+        for box in ("#sheetView", "#team", "#game"):
             color, back, opacity = page.locator(box).evaluate(
                 "e => { const s = getComputedStyle(e);"
                 " return [s.color, s.backgroundColor, s.opacity]; }"
@@ -1002,9 +1053,243 @@ def test_dropdowns_fit_and_stay_readable(open_page, page, datasets, scheme):
         for width in (320, 360, 375, 390, 1280):
             page.set_viewport_size({"width": width, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth") <= width
-            team, game = (page.locator(s).bounding_box() for s in ("#team", "#game"))
-            for box in (team, game):
+            boxes = [page.locator(s).bounding_box() for s in ("#sheetView", "#team", "#game")]
+            for box in boxes:
                 assert box["x"] >= 0 and box["x"] + box["width"] <= width
                 assert box["height"] >= 44
             if width == 1280:
-                assert team["y"] == game["y"]
+                assert len({box["y"] for box in boxes}) == 1
+
+
+# View in the call sheet, and team names
+
+
+@pytest.fixture
+def committed(page, server):
+    """The page with the committed data, which is what visitors see."""
+    server.body = (ROOT / "web/data/scorecard.json").read_bytes()
+    page.goto(server.url)
+    page.locator("aside").wait_for()
+    return json.loads(server.body)
+
+
+def chosen_views(page):
+    return [page.input_value(s) for s in ("#view", "#sheetView")]
+
+
+def test_either_view_dropdown_changes_the_whole_page(open_page, datasets):
+    page = open_page("both")
+    options = "all => all.map(o => [o.value, o.text, o.disabled])"
+    top, sheet = (
+        page.eval_on_selector_all(f"{s} option", options) for s in ("#view", "#sheetView")
+    )
+    assert top == sheet and len(top) > 2
+    assert chosen_views(page) == ["backtest-season"] * 2
+
+    views = list(views_of(datasets["both"]))
+    pages = {}
+    # Opposite orders, so each view is reached from a different one the second time.
+    for select, order in (("#sheetView", views), ("#view", views[::-1])):
+        page.select_option(select, "backtest-15" if select == "#view" else "locked-15")
+        for record, week, rows, games in order:
+            page.select_option(select, view_id(record, week))
+            assert chosen_views(page) == [view_id(record, week)] * 2
+            label = f"{f'Week {week}' if week else 'Season to date'} · "
+            label += LOCKED if record == "locked" else BACKTEST
+            seen = page.evaluate(READ_PAGE)
+            s = summarize(frame({"calls": rows}), "v2")
+            assert seen["headlineRecord"] == seen["sheetRecord"] == f"{label} · v2"
+            assert seen["correctPct"] == pct(s["correct"], s["calls"])
+            assert seen["signal"] == signal_rows(frame({"calls": rows}))
+            teams = {team_name(t) for g in games for t in teams_of(g)}
+            listed = [page.eval_on_selector_all(f"{s} option", OPTIONS) for s in ("#team", "#game")]
+            texts = ["All games", *sorted(map(game_text, games))] if week else ["Pick a week first"]
+            assert listed == [["All teams", *sorted(teams)], texts]
+            assert page.locator("#announce").inner_text().startswith(f"{label}, v2: ")
+            keys = page.eval_on_selector_all(".player", KEYS)
+            assert keys == [key(r) for r in in_page_order(rows)][:24]
+            everything = seen, listed, keys, page.locator("#announce").inner_text()
+            assert pages.setdefault((record, week), everything) == everything
+
+
+def test_view_dropdowns_agree_after_reload_and_back(open_page, server):
+    page = open_page("both")
+
+    def assert_agrees():
+        page.locator("aside").wait_for()
+        first, second = chosen_views(page)
+        assert first == second
+        label = page.locator("#view").evaluate("e => e.selectedOptions[0].text")
+        assert page.locator("#sheetRecord").inner_text().startswith(f"{label} · v2")
+
+    page.select_option("#sheetView", "backtest-15")
+    page.reload()
+    assert_agrees()
+    page.select_option("#sheetView", "locked-15")
+    page.goto(f"{server.url}styles.css")
+    page.go_back()
+    assert_agrees()
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (390, 844)])
+@pytest.mark.parametrize("anchor", ["as shipped", "auto", "none"])
+def test_view_in_the_call_sheet_stays_in_place(page, committed, size, anchor):
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    # Safari never moves the page itself. Browsers that do must not move it twice.
+    if anchor != "as shipped":
+        page.add_style_tag(content=f"html {{ overflow-anchor: {anchor} !important; }}")
+    settle = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    top = "e => e.getBoundingClientRect().top"
+    sheet = page.locator("#sheetView")
+    fewest = min((len(rows), w) for r, w, rows, _ in views_of(committed) if r == "backtest" and w)[
+        1
+    ]
+    order = [
+        "locked-16",
+        "backtest-season",
+        view_id("backtest", fewest),
+        "locked-16",
+        "locked-season",
+    ]
+    order.append("backtest-season")
+    corrected = 0
+    for place in (20, size[1] // 2):
+        for view in order:
+            sheet.evaluate(f"e => scrollBy(0, e.getBoundingClientRect().top - {place})")
+            page.evaluate(settle)
+            sheet.focus()
+            before, scroll = sheet.evaluate(top), page.evaluate("scrollY")
+            assert abs(before - place) <= 1
+            page.select_option("#sheetView", view)
+            page.evaluate(settle)
+            assert abs(sheet.evaluate(top) - before) <= 2, view
+            expect(sheet).to_be_focused()
+            corrected = max(corrected, abs(page.evaluate("scrollY") - scroll))
+    # Without a correction it would have moved, so the check above means something.
+    assert corrected > 20
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (390, 844)])
+def test_view_at_the_top_does_not_scroll(page, committed, size):
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    select = page.locator("#view")
+    for place in (20, size[1] // 2):
+        for view in ("locked-16", "backtest-season", "locked-season", "backtest-season"):
+            select.evaluate(f"e => scrollBy(0, e.getBoundingClientRect().top - {place})")
+            page.wait_for_timeout(50)
+            select.focus()
+            before = page.evaluate("scrollY")
+            page.select_option("#view", view)
+            page.wait_for_timeout(50)
+            assert page.evaluate("scrollY") == before
+            expect(select).to_be_focused()
+
+
+def test_every_team_in_the_data_has_its_name(page, committed):
+    games = {g for *_, view_games in views_of(committed) for g in view_games}
+    found = {t for g in games for t in teams_of(g)}
+    found |= {c[k] for c in committed["calls"] for k in ("team", "opponent")}
+    assert found == set(TEAMS) and len(found) == 32
+    shown = page.eval_on_selector_all("#team option", "all => all.map(o => [o.value, o.text])")
+    assert dict(shown[1:]) == {t: team_name(t) for t in found}
+    assert len({text for _, text in shown[1:]}) == 32
+    assert dict(shown)["LA"] == "Los Angeles Rams"
+    assert dict(shown)["LAC"] == "Los Angeles Chargers"
+    assert [text for _, text in shown[1:]] == sorted(text for _, text in shown[1:])
+
+
+def test_names_are_shown_everywhere(page, committed):
+    rows = [c for c in committed["calls"] if (c["record"], c["week"]) == ("backtest", 15)]
+    game = "2026_15_SF_LAC"
+    page.select_option("#sheetView", "backtest-15")
+    page.select_option("#game", label="49ers @ Chargers")
+    assert page.input_value("#game") == game
+    expect(page.locator("#sheetRecord")).to_have_text("Week 15 · Backtest · v2 · 49ers @ Chargers")
+    expect(page.locator("#announce")).to_contain_text("49ers @ Chargers. ")
+    page.select_option("#team", label="Los Angeles Chargers")
+    assert page.input_value("#team") == "LAC"
+    expect(page.locator("#sheetRecord")).to_have_text("Week 15 · Backtest · v2 · Chargers")
+    expect(page.locator("#announce")).to_contain_text("Los Angeles Chargers. ")
+    page.select_option("#team", "")
+    show_all(page)
+    lines = page.eval_on_selector_all(".player .ph p", "all => all.map(p => p.textContent)")
+    assert lines == [f"{r['position']} · {matchup(r)} · Week 15" for r in in_page_order(rows)]
+    assert "T · Chargers vs 49ers · Week 15" in lines
+
+
+def test_unknown_team_shows_its_abbreviation(open_page, datasets):
+    data = copy.deepcopy(datasets["left_out"])
+    [lost] = data["left_out"]
+    old, new = lost["game_id"], "2026_15_QQQ_ZZZ"
+    away, home = teams_of(old)
+    swap = {away: "QQQ", home: "ZZZ"}
+    lost |= {"game_id": new, "team": swap[lost["team"]]}
+    rows = [c for c in data["calls"] if c["game_id"] == old]
+    for c in rows:
+        c |= {"game_id": new, "team": swap[c["team"]], "opponent": swap[c["opponent"]]}
+    page = open_page(data)
+    page.select_option("#sheetView", "backtest-15")
+    page.select_option("#team", label=lost["team"])
+    expect(page.locator("#announce")).to_contain_text(f"{lost['team']}. ")
+    expect(page.locator("#leftOut")).to_contain_text(f", {lost['team']}, week 15")
+    page.select_option("#game", label="QQQ @ ZZZ")
+    expect(page.locator("#sheetRecord")).to_have_text("Week 15 · Backtest · v2 · QQQ @ ZZZ")
+    expect(page.locator("#announce")).to_contain_text("QQQ @ ZZZ. ")
+    row = rows[0]
+    expect(card(page, row).locator(".ph p")).to_contain_text(matchup(row))
+    assert_sheet_shows(page, rows)
+    assert "undefined" not in page.locator("body").inner_text()
+
+
+def test_call_sheet_dropdowns_in_keyboard_order(open_page):
+    page = open_page("both")
+    choose(page, "backtest-15")
+    reached = []
+    for _ in range(60):
+        page.keyboard.press("Tab")
+        reached.append(page.evaluate("document.activeElement.id"))
+        if reached[-1] == "game":
+            break
+    assert reached[-3:] == ["sheetView", "team", "game"]
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#sheetView")).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#sheetView")).to_be_focused()
+    assert chosen_views(page)[0] == chosen_views(page)[1] != "backtest-15"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 360, 390, 1280])
+def test_widest_names_fit(open_page, page, datasets, width, scheme):
+    data = copy.deepcopy(datasets["no_locks"])
+    rows = [c for c in data["calls"] if c["game_id"] == GAME]
+    game = "2026_15_TB_WAS"
+    for c in rows:
+        team, other = ("WAS", "TB") if c["home"] else ("TB", "WAS")
+        c |= {"game_id": game, "team": team, "opponent": other}
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme=scheme)
+    open_page(data)
+    page.select_option("#sheetView", "backtest-15")
+    page.select_option("#team", label="Los Angeles Chargers")
+    fits = """() => {
+      const pen = document.createElement('canvas').getContext('2d');
+      const cut = [...document.querySelectorAll('#team, #game')].filter((e) => {
+        const style = getComputedStyle(e);
+        pen.font = style.font;
+        const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return pen.measureText(e.selectedOptions[0].text).width > e.clientWidth - padding;
+      });
+      const spilled = [...document.querySelectorAll('#calls *')].filter((e) => {
+        const wide = e.matches('.ph *, .record') && e.scrollWidth > e.clientWidth;
+        return wide || e.getBoundingClientRect().right > innerWidth;
+      });
+      return [...cut, ...spilled].map((e) => e.outerHTML.slice(0, 80));
+    }"""
+    assert page.evaluate(fits) == []
+    page.select_option("#game", label="Buccaneers @ Commanders")
+    lines = page.eval_on_selector_all(".player .ph p", "all => all.map(p => p.innerText)")
+    assert any("Commanders vs Buccaneers" in line for line in lines)
+    assert page.evaluate(fits) == []
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
