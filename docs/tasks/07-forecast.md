@@ -16,11 +16,14 @@ weeks 2–14, the same 889 players as the scorecard. Brier score, lower is bette
 | One overall rate | 0.227 | 0.217 |
 | Status alone | 0.198 | 0.211 |
 | Past play rate `r1` | 0.189 | 0.201 |
-| Logistic regression | 0.183 | 0.194 |
-| Boosted trees | 0.181 | 0.192 |
+| Logistic, listing and earlier snaps only | 0.183 | 0.194 |
+| Logistic, all features below | 0.179 | 0.190 |
+| Boosted trees, all features below | 0.180 | 0.192 |
 
-The gain over `r1` is about 4%, and it was well calibrated: players given about 70% played 70% of the
-time. Those 2026 weeks have now been looked at, so they can't prove `f1`. Only locked weeks can.
+With all the features below, the gain over `r1` is about 5%, and it stayed well calibrated: players
+given about 70% played 68% of the time. The player's own Questionable history and his team's
+reporting habits helped most; the depth chart added almost nothing once recent snap share was in.
+Among Questionable players, 55 got 90% or more and 93% of them played; 29 got under 40% and 31% played. Those 2026 weeks have now been looked at, so they can't prove `f1`. Only locked weeks can.
 
 ## Goal
 
@@ -29,8 +32,8 @@ logistic regression whose coefficients are committed, and a test refits it from 
 same numbers.
 
 **1. The model:** new `src/snap_judgment/forecast.py` and `src/snap_judgment/forecast_f1.json`
-- Logistic regression, chosen over boosted trees: nearly as good, and every coefficient can be read and
-  checked. Fit on the 2022–2025 regular seasons, same scope as the calls: Questionable or Doubtful
+- Logistic regression, chosen over boosted trees: as good or better here, and every coefficient can be
+  read and checked. Fit on the 2022–2025 regular seasons, same scope as the calls: Questionable or Doubtful
   players who took a snap in their previous game.
 - Features, all known before kickoff. Each is a column the Builder can point to in the snapshot:
 
@@ -44,7 +47,20 @@ same numbers.
   | Games played this season | Earlier weeks' snap counts |
   | Weeks in a row on the report before this one | Earlier weeks' injury reports |
   | Week of the season | The schedule |
+  | His Questionable listings in earlier weeks and seasons, and how often he played | Earlier injury reports and snap counts |
+  | His team's rate of playing Questionable players, from earlier weeks and seasons, shrunk toward the league rate | Earlier injury reports and snap counts |
+  | Days since his team's last game: short week, coming off a bye | The schedule |
+  | Home or away | The schedule |
+  | Starter on the depth chart, or not listed | nflverse depth charts, latest version before the game day |
+  | Years in the league and age on game day | nflverse weekly rosters and players |
 
+- **Data sources: nflverse only.** Day-by-day practice reports from NFL.com and team sites are out:
+  NFL.com's terms limit use to personal, non-commercial purposes and bar building a database from its
+  content without written consent (section 1.3), and team sites have similar terms. If the NFL grants
+  written permission, that would be a new task.
+- The depth chart format changed in 2025: before, one row per week with `depth_team`; from 2025, dated
+  snapshots with `pos_rank`. Use the latest snapshot dated before game day. Keep the feature even though
+  it added little, and report its coefficient.
 - Snap share is the higher of offense and defense percent. The injury groups and position map are
   saved in the JSON, so a new injury name in 2027 falls into Other instead of breaking the lookup.
 - Pick the regularization strength on 2025 only, fitting on 2022–2024. Then refit on 2022–2025 and
@@ -58,7 +74,8 @@ same numbers.
 
 **2. No peeking.** This is the main risk.
 - Every feature for week N uses only rows dated before week N's kickoff: earlier snap counts, earlier
-  reports, and that week's own report as locked.
+  reports, and that week's own report as locked. Player history and team habits count only earlier
+  weeks, never the week being forecast or later ones.
 - The function that builds features takes the snapshot and a week, and never receives that week's snap
   counts. A test passes it a table where week N's snaps are deliberately wrong and checks that nothing
   changes.
@@ -121,6 +138,8 @@ command. Say "forecast" or "chance he plays".
 - New `src/snap_judgment/forecast.py`, `src/snap_judgment/forecast_f1.json`, `tests/test_forecast.py`
 - `src/snap_judgment/export.py`, `cli.py`, `mcp_server.py`
 - `web/app.js` (the card) and `web/index.html` (the line)
+- `src/snap_judgment/load.py`: add depth charts, weekly rosters and player birth dates to new
+  snapshots. Existing snapshots stay untouched, so `f1` needs a fresh snapshot.
 - `pyproject.toml` and `uv.lock`: the `fit` group only
 - `README.md` and `docs/PROJECT_PLAN.md`: the section above, the module in the layout, and this task in
   "How it was built"
@@ -168,6 +187,6 @@ Chris approves every merge, export and deploy. Use normal merge commits only.
 
 - Any change to v1, v2, `r1`, rules, joining, grading, locks or snapshots.
 - A v3 call built from the forecast. If `f1` proves itself on locked weeks, that is a later task.
-- Team reporting habits, opponent, weather, news or anything else not in the snapshot.
+- Opponent, weather, news, day-by-day practice reports, or anything else not in nflverse.
 - Boosted trees or other models. If tried, they go in the Builder's report as a comparison only.
 - Running `snap fetch` or `lock --write`, pushing to `main`, merging or deploying.
