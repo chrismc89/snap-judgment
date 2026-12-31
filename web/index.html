@@ -42,7 +42,7 @@
         <p class="small" id="pastV1"></p>
       </div>
       <div class="controls">
-        <label>View<select id="view"></select></label>
+        <label>View<select id="view" autocomplete="off"></select></label>
         <div class="control" role="group" aria-labelledby="versionLabel">
           <span id="versionLabel">Rule version</span>
           <div class="seg" id="versions">
@@ -96,10 +96,11 @@
     <h2>The players behind the score.</h2>
     <p class="sub">Questionable or Doubtful players who took a snap earlier this season. Open a card to see the evidence.</p>
     <div class="controls">
-      <label>Team<select id="team"></select></label>
-      <label>Game<select id="game"></select></label>
+      <label>View<select id="sheetView" autocomplete="off"></select></label>
+      <label>Team<select id="team" autocomplete="off"></select></label>
+      <label>Game<select id="game" autocomplete="off"></select></label>
     </div>
-    <p class="small">Team and game change only the cards below, not the scores above.</p>
+    <p class="small">View also changes the scores above. Team and Game change only the cards below.</p>
     <p class="record" id="sheetRecord"></p>
     <div class="filters" id="filters" role="group" aria-label="Filter players by result">
       <button type="button" data-filter="all" aria-pressed="true">All (<span></span>)</button>

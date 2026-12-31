@@ -113,6 +113,7 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 .ph { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ph h3 { font-size: 1.04rem; line-height: 1.2; overflow-wrap: anywhere; }
 .ph p { font-size: .8rem; color: var(--muted); }
+.ph .tag { flex: none; }
 .pd { display: grid; grid-template-columns: 2fr 3fr; margin: 11px 0 8px; border-block: 1px solid var(--line); padding: 8px 0; }
 .pd div { padding: 0 10px; }
 .pd div:first-child { padding-left: 0; border-right: 1px solid var(--line); }

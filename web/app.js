@@ -10,6 +10,8 @@ const CALLS = { plays: 'Plays', sits: 'Sits', no_call: 'No call' };
 const RESULTS = { correct: 'Correct', miss: 'Missed', no_call: 'No call', pending: 'Pending' };
 const PRACTICE = { Full: 'Full', Limited: 'Limited', DNP: 'Did not practice' };
 const NOT_LISTED = 'None listed';
+// The View dropdown is in the headline and again in the call sheet. Both are one setting.
+const VIEW_SELECTS = ['view', 'sheetView'];
 const NOTHING_FOUND = {
   correct: 'No correct calls in this view.',
   miss: 'No missed calls in this view.',
@@ -24,6 +26,41 @@ const SIGNAL_ROWS = [
   ['Questionable', null],
   ['Doubtful', undefined],
 ];
+// City and nickname for each abbreviation in the data. Names only: the data says who plays.
+const TEAMS = {
+  ARI: ['Arizona', 'Cardinals'],
+  ATL: ['Atlanta', 'Falcons'],
+  BAL: ['Baltimore', 'Ravens'],
+  BUF: ['Buffalo', 'Bills'],
+  CAR: ['Carolina', 'Panthers'],
+  CHI: ['Chicago', 'Bears'],
+  CIN: ['Cincinnati', 'Bengals'],
+  CLE: ['Cleveland', 'Browns'],
+  DAL: ['Dallas', 'Cowboys'],
+  DEN: ['Denver', 'Broncos'],
+  DET: ['Detroit', 'Lions'],
+  GB: ['Green Bay', 'Packers'],
+  HOU: ['Houston', 'Texans'],
+  IND: ['Indianapolis', 'Colts'],
+  JAX: ['Jacksonville', 'Jaguars'],
+  KC: ['Kansas City', 'Chiefs'],
+  LA: ['Los Angeles', 'Rams'],
+  LAC: ['Los Angeles', 'Chargers'],
+  LV: ['Las Vegas', 'Raiders'],
+  MIA: ['Miami', 'Dolphins'],
+  MIN: ['Minnesota', 'Vikings'],
+  NE: ['New England', 'Patriots'],
+  NO: ['New Orleans', 'Saints'],
+  NYG: ['New York', 'Giants'],
+  NYJ: ['New York', 'Jets'],
+  PHI: ['Philadelphia', 'Eagles'],
+  PIT: ['Pittsburgh', 'Steelers'],
+  SEA: ['Seattle', 'Seahawks'],
+  SF: ['San Francisco', '49ers'],
+  TB: ['Tampa Bay', 'Buccaneers'],
+  TEN: ['Tennessee', 'Titans'],
+  WAS: ['Washington', 'Commanders'],
+};
 
 let data;
 let views; // One record and one period each, so no total can mix records.
@@ -84,7 +121,10 @@ const weeksIn = (record) => new Set(itemsIn({ record, week: null }).map((item) =
 
 // A game ID ends with the away team, then the home team.
 const teamsOf = (gameId) => gameId.split('_').slice(-2);
-const gameText = (gameId) => teamsOf(gameId).join(' @ ');
+// A team missing from the list shows its abbreviation.
+const teamName = (team) => TEAMS[team]?.join(' ') ?? team;
+const nickname = (team) => TEAMS[team]?.[1] ?? team;
+const gameText = (gameId) => teamsOf(gameId).map(nickname).join(' @ ');
 
 function buildViews() {
   const weeks = { backtest: weeksIn('backtest'), locked: weeksIn('locked') };
@@ -127,12 +167,13 @@ function showFixedParts() {
     `v1: ${pct(v1.correct, v1.calls)} (${ratio(v1.correct, v1.calls)}), ` +
     `against ${pct(v1.baseline_correct, v1.calls)}`;
 
-  $('view').innerHTML = views
+  const options = views
     .map((v) => {
       const note = v.disabled ? ' (no games yet)' : '';
       return `<option value="${v.id}"${v.disabled ? ' disabled' : ''}>${esc(v.label)}${note}</option>`;
     })
     .join('');
+  for (const id of VIEW_SELECTS) $(id).innerHTML = options;
 
   const missedPractice = data.calls.filter(
     (r) =>
@@ -285,7 +326,7 @@ function cardHtml(row) {
     <div class="ph">
       <div>
         <h3>${esc(row.name)}</h3>
-        <p>${position}${esc(row.team)} ${row.home ? 'vs' : '@'} ${esc(row.opponent)} · Week ${row.week}</p>
+        <p>${position}${esc(nickname(row.team))} ${row.home ? 'vs' : '@'} ${esc(nickname(row.opponent))} · Week ${row.week}</p>
       </div>
       <span class="tag t-${result}">${RESULTS[result]}</span>
     </div>
@@ -306,18 +347,19 @@ function cardHtml(row) {
   </article>`;
 }
 
-const choiceText = () => (game ? gameText(game) : team);
+const choiceText = () => (game ? gameText(game) : nickname(team));
 const inChoice = (item) => (!team || item.team === team) && (!game || item.game_id === game);
 const sheetRows = () => data.calls.filter((r) => inView(r) && inChoice(r));
 
 // Lists the view's teams and games. Keeps the team if the new view has it, but never the game.
 function showChoices() {
   const games = [...new Set(itemsIn(view).map((item) => item.game_id))];
-  const teams = [...new Set(games.flatMap(teamsOf))].sort();
+  const teams = [...new Set(games.flatMap(teamsOf))];
+  teams.sort((a, b) => teamName(a).localeCompare(teamName(b)));
   const option = (value, text) => `<option value="${esc(value)}">${esc(text)}</option>`;
   if (!teams.includes(team)) team = '';
   game = '';
-  $('team').innerHTML = option('', 'All teams') + teams.map((t) => option(t, t)).join('');
+  $('team').innerHTML = option('', 'All teams') + teams.map((t) => option(t, teamName(t))).join('');
   $('team').value = team;
 
   const season = view.week === null;
@@ -365,7 +407,7 @@ function showSheet() {
   $('leftOut').hidden = !lost.length;
   $('leftOut').textContent =
     `${plural(lost.length, 'player')} not graded: ` +
-    `${lost.map((p) => `${p.name}, ${p.team}, week ${p.week} (${p.reason})`).join('; ')}.`;
+    `${lost.map((p) => `${p.name}, ${nickname(p.team)}, week ${p.week} (${p.reason})`).join('; ')}.`;
 
   const found = filteredRows();
   $('cards').innerHTML = found.slice(0, shown).map(cardHtml).join('');
@@ -386,6 +428,14 @@ function showResults() {
   showSheet();
 }
 
+function setView(id) {
+  view = views.find((v) => v.id === id);
+  for (const select of VIEW_SELECTS) $(select).value = id;
+  shown = PAGE_SIZE;
+  showChoices();
+  showResults();
+}
+
 function announceCount(about) {
   $('announce').textContent = `${about}. ${$('shownCount').textContent}.`;
 }
@@ -395,7 +445,7 @@ function announceResults() {
   const score = t.calls
     ? `${num(t.correct)} of ${plural(t.calls, 'call')} correct, ${pct(t.correct, t.calls)}`
     : 'No graded calls yet';
-  const choice = choiceText();
+  const choice = game ? gameText(game) : teamName(team);
   announceCount(`${view.label}, ${version}: ${score}${choice ? `. ${choice}` : ''}`);
 }
 
@@ -410,14 +460,22 @@ function choose(select, newTeam, newGame) {
   announceCount(select.selectedOptions[0].text);
 }
 
+function changeView({ target }) {
+  // Stop the browser's own scroll correction during this change only, so the page moves once.
+  const page = document.documentElement;
+  page.style.overflowAnchor = 'none';
+  requestAnimationFrame(() => requestAnimationFrame(() => { page.style.overflowAnchor = ''; }));
+  const top = () => target.getBoundingClientRect().top;
+  const before = top();
+  setView(target.value);
+  announceResults();
+  // The sections above the call sheet change height, so scroll to keep its dropdown in place.
+  if (target.id === 'sheetView') scrollBy(0, top() - before);
+}
+
 function connectControls() {
-  $('view').addEventListener('change', (event) => {
-    view = views.find((v) => v.id === event.target.value);
-    shown = PAGE_SIZE;
-    showChoices();
-    showResults();
-    announceResults();
-  });
+  $('view').addEventListener('change', changeView);
+  $('sheetView').addEventListener('change', changeView);
   $('versions').addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
@@ -459,10 +517,8 @@ async function start() {
     if (data?.schema !== SCHEMA) throw new Error(`unknown schema: ${data?.schema}`);
     version = data.rule_version;
     views = buildViews();
-    view = views[0];
     showFixedParts();
-    showChoices();
-    showResults();
+    setView(views[0].id);
   } catch (error) {
     console.error(error);
     $('footerDate').textContent = '';
