@@ -4,7 +4,7 @@
 last practice status to make a pregame call (plays, sits or no call), then grades every call
 against real snap counts.
 
-**[See the live scorecard](https://snap-judgment-site.amplify.app)** · [Project plan](docs/PROJECT_PLAN.md)
+**[See the live scorecard](https://snap-judgment-site.amplify.app)** · [Watch the demo (58 seconds)](https://youtu.be/MK3rLU0qQ1Q) · [Project plan](docs/PROJECT_PLAN.md)
 
 ![The Snap Judgment scorecard, showing backtest results for past seasons and 2026](docs/scorecard.png)
 
