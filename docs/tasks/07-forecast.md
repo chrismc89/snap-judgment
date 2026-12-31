@@ -4,9 +4,14 @@ A forecast for each in-scope player: the chance he takes at least one snap, from
 he did in earlier games. It sits beside the call and the past play rate. It is a new, frozen version,
 `f1`, so v1, v2 and `r1` don't change.
 
-**Timing.** After the contest; there is no deadline. Build on `claude/forecast`, in its own worktree.
-`FIRST_LOCKED_WEEK` is set when Chris approves the merge: the next week with no kickoff yet. If the
-merge comes after the last 2026 regular-season lock, locked forecasts start in 2027.
+**Timing: two phases.** Build on `claude/forecast`, in its own worktree.
+
+- **Phase 1, merged by Sat Jan 2, 12:00 pm ET:** freeze `f1` and save forecasts beside each lock
+  (sections 1, 2 and 9). Saturday's WAS–JAX (4:30 pm ET) and KC–LAC (8:00 pm ET) become its first
+  locked games. `FIRST_LOCKED_WEEK` is 17. If Phase 1 isn't approved by 12:00 pm ET Saturday, stop
+  and ask Chris; the next chance is Sunday's games.
+- **Phase 2, no deadline:** the export field, page, MCP server, backtest lines and README (sections
+  3–8). It reads the forecasts Phase 1 saved, so nothing locked depends on it.
 
 **Why.** A quick exploration on December 31 (not in the repo) trained on 2022–2025 and tested on 2026
 weeks 2–14, the same 889 players as the scorecard. Brier score, lower is better:
@@ -17,13 +22,15 @@ weeks 2–14, the same 889 players as the scorecard. Brier score, lower is bette
 | Status alone | 0.198 | 0.211 |
 | Past play rate `r1` | 0.189 | 0.201 |
 | Logistic, listing and earlier snaps only | 0.183 | 0.194 |
-| Logistic, all features below | 0.179 | 0.190 |
-| Boosted trees, all features below | 0.180 | 0.192 |
+| **Logistic, the `f1` features below** | **0.180** | **0.191** |
+| Logistic, `f1` plus depth charts and rosters | 0.179 | 0.190 |
+| Boosted trees, all features | 0.180 | 0.192 |
 
-With all the features below, the gain over `r1` is about 5%, and it stayed well calibrated: players
-given about 70% played 68% of the time. The player's own Questionable history and his team's
+With the `f1` features, the gain over `r1` is about 5%, and it stayed well calibrated: players given
+about 70% played 68% of the time. Depth charts and rosters added only 0.4 points and need new data
+loading, so they wait for an `f2`. The player's own Questionable history and his team's
 reporting habits helped most; the depth chart added almost nothing once recent snap share was in.
-Among Questionable players, 55 got 90% or more and 93% of them played; 29 got under 40% and 31% played. Those 2026 weeks have now been looked at, so they can't prove `f1`. Only locked weeks can.
+With the `f1` features, 46 Questionable players got 90% or more, and 96% of them played. Those 2026 weeks have now been looked at, so they can't prove `f1`. Only locked weeks can.
 
 ## Goal
 
@@ -51,16 +58,13 @@ same numbers.
   | His team's rate of playing Questionable players, from earlier weeks and seasons, shrunk toward the league rate | Earlier injury reports and snap counts |
   | Days since his team's last game: short week, coming off a bye | The schedule |
   | Home or away | The schedule |
-  | Starter on the depth chart, or not listed | nflverse depth charts, latest version before the game day |
-  | Years in the league and age on game day | nflverse weekly rosters and players |
 
 - **Data sources: nflverse only.** Day-by-day practice reports from NFL.com and team sites are out:
   NFL.com's terms limit use to personal, non-commercial purposes and bar building a database from its
   content without written consent (section 1.3), and team sites have similar terms. If the NFL grants
   written permission, that would be a new task.
-- The depth chart format changed in 2025: before, one row per week with `depth_team`; from 2025, dated
-  snapshots with `pos_rank`. Use the latest snapshot dated before game day. Keep the feature even though
-  it added little, and report its coefficient.
+- `f1` uses only tables already in the snapshot: injuries, snap counts and schedules. No change to
+  `load.py`.
 - Snap share is the higher of offense and defense percent. The injury groups and position map are
   saved in the JSON, so a new injury name in 2027 falls into Other instead of breaking the lookup.
 - Pick the regularization strength on 2025 only, fitting on 2022–2024. Then refit on 2022–2025 and
@@ -133,13 +137,41 @@ table and these limits:
 **8. Wording.** Nothing added for this feature may use the words checked in the last success-check
 command. Say "forecast" or "chance he plays".
 
+**9. Forecasts saved at lock time (Phase 1)**
+- New `snap forecast --week N --game ID [ID ...]`: previews each in-scope player's forecast. With
+  `--write` it saves `data/forecasts/<season>-week-<N>/<UTC time>/forecasts.csv` and `meta.json`.
+- It reads the game's lock folder (its `injuries.csv` and `calls.csv`) and the newest committed
+  snapshot for earlier weeks. It refuses if the game has kicked off, if the game has no valid lock, or
+  if the snapshot lacks the previous week's snap counts.
+- `forecasts.csv`: one row per player in the lock, with `game_id`, `gsis_id`, `name`, `team`,
+  `forecast` (0–100) and every feature value, so anyone can check the arithmetic.
+- `meta.json`: model version, the lock folder it read, the snapshot date, the time, and sha256 of
+  `forecasts.csv` and of the lock's `injuries.csv`.
+- A forecast counts as locked only if its commit is on `main` before kickoff, exactly like a lock.
+  Run it right after the lock and push both together.
+- `CLAUDE.md` gets one rule: never edit, move, delete or re-commit anything in `data/forecasts/`.
+- Chris approves every `forecast --write`, as with `lock --write`.
+
+**Phase 1 success check**
+
+| Command | Expected |
+| --- | --- |
+| `uv sync --locked --group mcp --group fit`, then `uv run pytest -q` | All pass, 0 skipped |
+| `uv run ruff check .` and `uv run ruff format --check .` | Both clean |
+| `uv run snap forecast-fit` | Coefficients match `forecast_f1.json` to 6 decimals |
+| `uv run snap forecast --week 16 --game 2026_16_GB_CHI` against a temporary copy of that lock with kickoff moved to the future | One row per player in the lock, no errors |
+| `git diff --stat main...HEAD -- src/snap_judgment/{rules,join,lock,score,play_rate,export,mcp_server,load}.py data web` | Empty |
+
+Phase 1 tests: the refit (test 1 below), no peeking (test 2), the lookup (test 3), and the `forecast`
+command: preview, write, refuse after kickoff, refuse with no lock, and the sha256 in `meta.json`.
+
 ## Files
 
 - New `src/snap_judgment/forecast.py`, `src/snap_judgment/forecast_f1.json`, `tests/test_forecast.py`
 - `src/snap_judgment/export.py`, `cli.py`, `mcp_server.py`
 - `web/app.js` (the card) and `web/index.html` (the line)
-- `src/snap_judgment/load.py`: add depth charts, weekly rosters and player birth dates to new
-  snapshots. Existing snapshots stay untouched, so `f1` needs a fresh snapshot.
+- Phase 1: `forecast.py`, `forecast_f1.json`, the `forecast` and `forecast-fit` commands in `cli.py`,
+  `tests/test_forecast.py`, one rule in `CLAUDE.md`, and `pyproject.toml` / `uv.lock` (the `fit` group)
 - `pyproject.toml` and `uv.lock`: the `fit` group only
 - `README.md` and `docs/PROJECT_PLAN.md`: the section above, the module in the layout, and this task in
   "How it was built"
@@ -179,14 +211,17 @@ New tests use the pinned snapshot and temporary locks:
 
 Chris approves every merge, export and deploy. Use normal merge commits only.
 
-1. Chris sets `FIRST_LOCKED_WEEK` in the pull request before approving it.
-2. After the merge: `snap fetch`, commit the snapshot, `snap export`, review, commit the JSON, deploy.
+1. Phase 1 is its own pull request, merged by Sat Jan 2, 12:00 pm ET. Then, for each Saturday game:
+   `lock --write`, `forecast --write`, review both, commit and push to `main` before kickoff.
+2. Phase 2 follows in a second pull request.
+3. After the Phase 2 merge: `snap fetch`, commit the snapshot, `snap export`, review, commit the JSON, deploy.
    The Reviewer checks that locked rows before `FIRST_LOCKED_WEEK` have no forecast.
 
 ## Out of scope
 
 - Any change to v1, v2, `r1`, rules, joining, grading, locks or snapshots.
 - A v3 call built from the forecast. If `f1` proves itself on locked weeks, that is a later task.
-- Opponent, weather, news, day-by-day practice reports, or anything else not in nflverse.
+- Depth charts and rosters (an `f2`, later), opponent, weather, news, day-by-day practice reports, or
+  anything else not in nflverse.
 - Boosted trees or other models. If tried, they go in the Builder's report as a comparison only.
 - Running `snap fetch` or `lock --write`, pushing to `main`, merging or deploying.
