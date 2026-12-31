@@ -1167,6 +1167,9 @@ def test_view_in_the_call_sheet_stays_in_place(page, committed, size, anchor):
             corrected = max(corrected, abs(page.evaluate("scrollY") - scroll))
     # Without a correction it would have moved, so the check above means something.
     assert corrected > 20
+    # Off for good, it would change where the page lands after a reload.
+    if anchor == "as shipped":
+        assert page.evaluate("getComputedStyle(document.documentElement).overflowAnchor") == "auto"
 
 
 @pytest.mark.parametrize("size", [(1280, 800), (390, 844)])

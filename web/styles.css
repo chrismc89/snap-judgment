@@ -20,8 +20,6 @@
 
 /* Base */
 * { box-sizing: border-box; min-width: 0; }
-/* The page keeps the View dropdown in place itself, so the browser must not also move the page. */
-html { overflow-anchor: none; }
 [hidden] { display: none !important; }
 body {
   margin: 0;

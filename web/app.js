@@ -461,6 +461,10 @@ function choose(select, newTeam, newGame) {
 }
 
 function changeView({ target }) {
+  // Stop the browser's own scroll correction during this change only, so the page moves once.
+  const page = document.documentElement;
+  page.style.overflowAnchor = 'none';
+  requestAnimationFrame(() => requestAnimationFrame(() => { page.style.overflowAnchor = ''; }));
   const top = () => target.getBoundingClientRect().top;
   const before = top();
   setView(target.value);
