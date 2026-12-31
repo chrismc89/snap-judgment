@@ -172,6 +172,9 @@ right?"
 Snap Judgment was built in [Claude Code](https://claude.com/claude-code) with a team of three
 agents. Chris approves each task before it is built, and every lock, merge and deploy.
 
+[How it was built](docs/how-it-was-built.html) has the agent workflow and architecture as interactive
+diagrams. GitHub shows it as code, so download it and open it in a browser.
+
 | Agent | Job |
 | --- | --- |
 | [Planner](.claude/agents/planner.md) | Turns the next piece of the plan into one small task with a success check |
