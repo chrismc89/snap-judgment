@@ -76,6 +76,8 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 14px; }
 .controls label, .control { display: grid; gap: 4px; font-size: .8rem; color: var(--muted); font-weight: 700; }
 .controls select { width: 100%; }
+/* Browsers fade disabled controls, which makes the text hard to read. */
+.controls select:disabled { opacity: 1; background: var(--pass-bg); color: var(--pass); cursor: not-allowed; }
 .seg { display: flex; gap: 4px; }
 .hm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
 .hm div { display: grid; align-content: start; gap: 4px; }
@@ -103,6 +105,7 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 .callout p { margin-top: 6px; max-width: 90ch; }
 
 /* Call sheet */
+#calls .controls { margin: 18px 0 8px; }
 #sheetRecord { margin-top: 12px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px; }
 .rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; margin-top: 12px; }

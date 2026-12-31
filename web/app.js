@@ -30,6 +30,9 @@ let views; // One record and one period each, so no total can mix records.
 let view;
 let version;
 let filter = 'all';
+// The team and game chosen for the call sheet. Empty means all, and at most one is set.
+let team = '';
+let game = '';
 let shown = PAGE_SIZE;
 
 // Text helpers
@@ -71,11 +74,17 @@ function totals(rows, ver) {
   };
 }
 
-function weeksIn(record) {
-  const items = [...data.calls, ...data.left_out].filter((item) => item.record === record);
-  if (record === 'locked') items.push(...data.locked_games);
-  return new Set(items.map((item) => item.week));
+// Everything in a view that names a game, including locked games with no listed players.
+function itemsIn(v) {
+  const locked = data.locked_games.map((item) => ({ ...item, record: 'locked' }));
+  return [...data.calls, ...data.left_out, ...locked].filter((item) => inView(item, v));
 }
+
+const weeksIn = (record) => new Set(itemsIn({ record, week: null }).map((item) => item.week));
+
+// A game ID ends with the away team, then the home team.
+const teamsOf = (gameId) => gameId.split('_').slice(-2);
+const gameText = (gameId) => teamsOf(gameId).join(' @ ');
 
 function buildViews() {
   const weeks = { backtest: weeksIn('backtest'), locked: weeksIn('locked') };
@@ -297,11 +306,33 @@ function cardHtml(row) {
   </article>`;
 }
 
+const choiceText = () => (game ? gameText(game) : team);
+const inChoice = (item) => (!team || item.team === team) && (!game || item.game_id === game);
+const sheetRows = () => data.calls.filter((r) => inView(r) && inChoice(r));
+
+// Lists the view's teams and games. Keeps the team if the new view has it, but never the game.
+function showChoices() {
+  const games = [...new Set(itemsIn(view).map((item) => item.game_id))];
+  const teams = [...new Set(games.flatMap(teamsOf))].sort();
+  const option = (value, text) => `<option value="${esc(value)}">${esc(text)}</option>`;
+  if (!teams.includes(team)) team = '';
+  game = '';
+  $('team').innerHTML = option('', 'All teams') + teams.map((t) => option(t, t)).join('');
+  $('team').value = team;
+
+  const season = view.week === null;
+  games.sort((a, b) => gameText(a).localeCompare(gameText(b)));
+  $('game').disabled = season;
+  $('game').innerHTML = season
+    ? option('', 'Pick a week first')
+    : option('', 'All games') + games.map((id) => option(id, gameText(id))).join('');
+}
+
 // Newest week first, and within a week the players with a call before those without one.
 function filteredRows() {
   const noCall = (row) => Number(row[version].call === 'no_call');
-  return data.calls
-    .filter((r) => inView(r) && (filter === 'all' || resultOf(r) === filter))
+  return sheetRows()
+    .filter((r) => filter === 'all' || resultOf(r) === filter)
     .sort((a, b) => b.week - a.week || noCall(a) - noCall(b) || a.team.localeCompare(b.team));
 }
 
@@ -310,8 +341,19 @@ function showCount(total) {
   $('more').hidden = shown >= total;
 }
 
-function showSheet(rows) {
-  $('sheetRecord').textContent = `${view.label} · ${version}`;
+function nothingFound(rows) {
+  if (rows.length) return NOTHING_FOUND[filter];
+  return choiceText()
+    ? 'No Questionable or Doubtful player here took a snap earlier this season, ' +
+        'so there are no calls to show.'
+    : 'No Questionable or Doubtful player in these games took a snap earlier this season, ' +
+        'so there are no calls to show.';
+}
+
+function showSheet() {
+  const rows = sheetRows();
+  const choice = choiceText();
+  $('sheetRecord').textContent = `${view.label} · ${version}${choice ? ` · ${choice}` : ''}`;
   for (const button of $('filters').children) {
     const name = button.dataset.filter;
     const n = name === 'all' ? rows.length : rows.filter((r) => resultOf(r) === name).length;
@@ -319,7 +361,7 @@ function showSheet(rows) {
     button.setAttribute('aria-pressed', name === filter);
   }
 
-  const lost = data.left_out.filter((p) => inView(p));
+  const lost = data.left_out.filter((p) => inView(p) && inChoice(p));
   $('leftOut').hidden = !lost.length;
   $('leftOut').textContent =
     `${plural(lost.length, 'player')} not graded: ` +
@@ -328,14 +370,11 @@ function showSheet(rows) {
   const found = filteredRows();
   $('cards').innerHTML = found.slice(0, shown).map(cardHtml).join('');
   $('sheetEmpty').hidden = found.length > 0;
-  $('sheetEmpty').textContent = rows.length
-    ? NOTHING_FOUND[filter]
-    : 'No Questionable or Doubtful player in these games took a snap earlier this season, ' +
-      'so there are no calls to show.';
+  $('sheetEmpty').textContent = nothingFound(rows);
   showCount(found.length);
 }
 
-// Controls. Buttons are updated in place, never rebuilt, so they keep keyboard focus.
+// Controls. Each is updated in place while in use, never rebuilt, so it keeps keyboard focus.
 
 function showResults() {
   const rows = data.calls.filter((r) => inView(r));
@@ -344,7 +383,11 @@ function showResults() {
   }
   showHeadline(rows);
   showSignal(rows);
-  showSheet(rows);
+  showSheet();
+}
+
+function announceCount(about) {
+  $('announce').textContent = `${about}. ${$('shownCount').textContent}.`;
 }
 
 function announceResults() {
@@ -352,13 +395,26 @@ function announceResults() {
   const score = t.calls
     ? `${num(t.correct)} of ${plural(t.calls, 'call')} correct, ${pct(t.correct, t.calls)}`
     : 'No graded calls yet';
-  $('announce').textContent = `${view.label}, ${version}: ${score}. ${$('shownCount').textContent}.`;
+  const choice = choiceText();
+  announceCount(`${view.label}, ${version}: ${score}${choice ? `. ${choice}` : ''}`);
+}
+
+// Choosing a team clears the game, and the other way round, so they can't contradict each other.
+function choose(select, newTeam, newGame) {
+  team = newTeam;
+  game = newGame;
+  $('team').value = team;
+  $('game').value = game;
+  shown = PAGE_SIZE;
+  showSheet();
+  announceCount(select.selectedOptions[0].text);
 }
 
 function connectControls() {
   $('view').addEventListener('change', (event) => {
     view = views.find((v) => v.id === event.target.value);
     shown = PAGE_SIZE;
+    showChoices();
     showResults();
     announceResults();
   });
@@ -370,13 +426,15 @@ function connectControls() {
     showResults();
     announceResults();
   });
+  $('team').addEventListener('change', (event) => choose(event.target, event.target.value, ''));
+  $('game').addEventListener('change', (event) => choose(event.target, '', event.target.value));
   $('filters').addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
     filter = button.dataset.filter;
     shown = PAGE_SIZE;
-    showSheet(data.calls.filter((r) => inView(r)));
-    $('announce').textContent = `${button.textContent}. ${$('shownCount').textContent}.`;
+    showSheet();
+    announceCount(button.textContent);
   });
   $('more').addEventListener('click', () => {
     // Add to the list instead of redrawing it, so open cards stay open.
@@ -403,6 +461,7 @@ async function start() {
     views = buildViews();
     view = views[0];
     showFixedParts();
+    showChoices();
     showResults();
   } catch (error) {
     console.error(error);
