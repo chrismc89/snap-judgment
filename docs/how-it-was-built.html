@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Snap Judgment was built</title>
+<meta name="description" content="How Snap Judgment was built: the Claude Code agent workflow (Planner, Builder, Reviewer, with Chris approving), the app architecture, the six-step data pipeline and the optional read-only MCP server.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1522);--ink:light-dark(#14233a,#e8eef7);--mute:light-dark(#46566b,#a8b6c9);--line:light-dark(#cbd6e5,#2b3a55);--soft:light-dark(#e6effb,#16233b);--acc:light-dark(#174d99,#8db6f2);--on:light-dark(#fff,#0e1522);--field:light-dark(#174d99,#153a72);--sun:#ffc94d;--open:light-dark(#9a302c,#ff9f95);--openbg:light-dark(#fcebe8,#3d1f1d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Archivo",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul{margin:0}h1,h2{font-weight:800;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,52px);max-width:19ch}h2{font-size:clamp(28px,3.6vw,40px)}h3{font-size:18px;line-height:1.3}
+a{color:var(--acc)}small{font-size:14px;color:var(--mute)}
+.band{padding:clamp(32px,5vw,64px) max(5vw,16px)}.in{max-width:1160px;margin:auto}
+.soft{background:var(--soft)}.lead{max-width:66ch;margin-top:12px}.src{margin-top:14px;font-size:14px;color:var(--mute);max-width:80ch}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px 48px;align-items:end}
+.segs{display:flex;gap:4px;margin:0 0 10px}.segs i{flex:1;height:26px;background:var(--acc)}.segs i.o{background:none;border:3px dashed var(--open)}
+.links{display:flex;gap:6px 20px;flex-wrap:wrap;margin-top:18px}.links a{padding:8px 0}
+/* field */
+.field{background:var(--field);color:#fff;padding:26px max(5vw,16px) 30px}
+.yards{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));border:3px solid #fff}
+.yards button{background:none;border:0;border-left:2px solid #ffffff8c;color:#fff;height:clamp(150px,20vw,210px);padding:10px 2px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+ background-image:repeating-linear-gradient(90deg,#ffffff80 0 2px,transparent 2px 20%),repeating-linear-gradient(90deg,#ffffff80 0 2px,transparent 2px 20%);background-size:100% 8px;background-repeat:no-repeat;background-position:0 0,0 100%}
+.yards button:first-child{border-left:0}.yards button.done{background-color:#ffffff24}.yards button[aria-pressed=true]{background-color:#fff;color:#14233a}
+.yards b{font-size:clamp(22px,3vw,38px);line-height:1;font-weight:800}.yards span{font-size:14px;margin-top:4px}.yards em{font-style:normal;font-size:13px;line-height:1.2;min-height:32px;text-align:center;margin-bottom:4px}
+.yards svg{width:clamp(34px,4.4vw,54px);height:auto}.yards u{height:34px;text-decoration:none}
+.day{margin-top:16px;display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:4px 28px;min-height:84px}.day h3{font-size:22px}.day ul{padding-left:18px}
+/* goal */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px 56px;margin-top:28px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 16px}
+.pick button{border:2px solid var(--acc);background:none;border-radius:6px;padding:6px 14px;font-weight:600}.pick button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.pick button:disabled{opacity:.45;cursor:default}
+.call{font-size:clamp(40px,6vw,64px);font-weight:800;line-height:1;margin:6px 0}
+.bar{margin-top:16px}.bar p{display:flex;justify-content:space-between;gap:12px;font-weight:600}.t{height:20px;margin-top:4px;background:var(--line)}.t i{display:block;height:100%;background:var(--acc)}.t.b i{background:var(--mute)}
+/* rules */
+details{border-top:1px solid var(--line)}details:last-child{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto 18px;gap:12px;align-items:center;padding:13px 0;min-height:44px;font-weight:600}
+summary::-webkit-details-marker{display:none}summary::after{content:"+";font-size:22px;color:var(--acc);line-height:1}details[open] summary::after{content:"\2212"}
+details p{padding:0 0 16px;max-width:72ch}
+.st{font-size:14px;font-weight:700;padding:2px 10px;border-radius:4px;background:var(--soft);color:var(--acc)}.st.w{background:var(--sun);color:#14233a}.st.o{background:var(--openbg);color:var(--open)}
+#rules h3{margin:26px 0 8px;font-size:20px}
+.fix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px;margin-top:24px}.fix h3{font-size:20px;margin-bottom:6px}
+/* built */
+.flow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:22px;margin-top:26px}
+.flow button{position:relative;border:0;background:var(--acc);color:var(--on);font-weight:700;padding:18px 6px;border-radius:4px;opacity:.82}.flow button[aria-pressed=true]{background:var(--sun);color:#14233a;opacity:1}
+.flow button+button::before{content:"";position:absolute;left:-22px;top:50%;width:22px;height:3px;background:var(--acc)}
+.info{margin-top:18px;min-height:88px;max-width:72ch}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:28px}.facts b{display:block;font-size:clamp(30px,4vw,44px);line-height:1.1;color:var(--acc)}
+/* agents */
+.blue{background:var(--field);color:#fff}.blue small{color:#dbe7fa}.blue figure{margin:28px 0 0}
+.blue svg{display:block;width:100%;height:auto;color:#fff}.blue svg.tall{display:none;max-width:360px}
+.blue text{font-family:inherit}.nd rect{fill:#fff;stroke:#fff;stroke-width:2}.nd text{fill:#14233a}.nd.c rect{fill:#0b1f42}.nd.c text{fill:#fff}.nd.s rect{fill:#c9dcf8}
+.nd.on rect{fill:var(--sun);stroke:var(--sun)}.nd.on text{fill:#14233a}.ed{color:#fff}.ed.on{color:var(--sun)}.ed.on path:first-child{stroke-width:5}
+.step{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 28px;align-items:start;margin-top:22px;min-height:116px}
+.step nav{display:flex;gap:8px}.step button{border:2px solid #fff;background:none;border-radius:6px;padding:6px 16px;font-weight:600}.step button:disabled{opacity:.5;cursor:default}
+.who{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 32px;margin-top:30px;padding-top:24px;border-top:2px solid #ffffff8c}.who h3{font-size:20px;margin-bottom:6px}.who p+p{margin-top:8px}
+@media(max-width:1000px){.blue svg.wide{display:none}.blue svg.tall{display:block}.who{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:620px) and (max-width:1000px){.wf{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:center}.step{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:619px){.step{grid-template-columns:minmax(0,1fr)}.who{grid-template-columns:minmax(0,1fr)}}
+/* architecture, tools, mcp */
+.nd[role=button]{cursor:pointer}.nd:focus-visible{outline:none}.nd:focus-visible rect{stroke:var(--sun);stroke-width:5}.nd.d rect{stroke-dasharray:7 5;stroke:#174d99}.nd.d.on rect{stroke:#fff}
+#ai{margin-top:20px;min-height:104px;max-width:72ch}#ai code{color:#fff}
+@media(min-width:620px) and (max-width:1000px){.af{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:center}}
+code{font:600 14px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.rows{margin:10px 0 0;padding:0;list-style:none}.rows li{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr);gap:2px 20px;padding:10px 0;border-top:1px solid var(--line)}
+.mx{width:100%;border-collapse:collapse;margin-top:10px}.mx th,.mx td{padding:9px 4px;border-top:1px solid var(--line);text-align:center;font-size:14px}.mx th:first-child{text-align:left}.mx i{display:inline-block;width:16px;height:16px;border-radius:50%;background:var(--acc);vertical-align:middle}.mx i.n{background:none;border:2px solid var(--line)}
+.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 40px;margin-top:26px}.tri h3 code{font-size:19px;color:var(--acc)}.tri p{margin-top:8px}
+.ask{margin-top:36px}.say{background:var(--bg);border-radius:6px;padding:18px 20px;max-width:76ch;min-height:112px}
+.cmd{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:6px;padding:8px 8px 8px 14px;margin-top:10px}.cmd pre{margin:0;flex:1;white-space:pre-wrap}.cmd button{border:2px solid var(--acc);background:none;border-radius:6px;padding:4px 14px;font-weight:600}
+#mcp .rows li{grid-template-columns:minmax(0,110px) minmax(0,1fr)}
+@media(max-width:760px){.tri{grid-template-columns:minmax(0,1fr)}.rows li{grid-template-columns:minmax(0,1fr)}}
+/* todo */
+.todo label{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,220px);gap:4px 14px;padding:13px 0;border-top:1px solid var(--line);cursor:pointer;align-items:start}
+.todo input{width:22px;height:22px;margin:2px 0;accent-color:var(--acc)}.todo span{font-weight:600}.todo small{display:block;font-weight:400}.todo label:has(:checked) span{text-decoration:line-through;color:var(--mute)}
+.todo h3{font-size:20px;margin:28px 0 8px}.todo time{color:var(--mute)}
+@media(max-width:760px){.top,.two,.fix,.day{grid-template-columns:minmax(0,1fr)}.yards{grid-template-columns:repeat(6,minmax(0,1fr))}.yards button{height:132px}.yards button:nth-child(7){border-left:0}.yards button:nth-child(-n+6){border-bottom:3px solid #fff}
+.flow{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.flow button+button::before{display:none}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.todo label{grid-template-columns:26px minmax(0,1fr)}.todo time{grid-column:2}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800&display=swap"></head><body>
+<header class="band"><div class="in">
+<h1>How Snap Judgment was built</h1>
+<p class="lead">Three Claude Code agents built Snap Judgment, and Chris approved every task, lock, merge and deploy. The app itself has no agents: Python makes and grades the calls, and one data file feeds the page and Claude.</p>
+<nav class="links" aria-label="Sections"><a href="#agents">Agent workflow</a><a href="#built">Pipeline</a><a href="#arch">Architecture</a><a href="#mcp">Ask Claude</a><a href="https://snap-judgment-site.amplify.app">Live scorecard</a><a href="https://github.com/chrismc89/snap-judgment">GitHub repository</a></nav>
+</div></header>
+<section class="band blue" id="agents"><div class="in"><h2>Three agents do the work, and Chris approves it</h2>
+<p class="lead">Each agent has one job. Failed work goes back to the Builder, and nothing merges without Chris. Step through a real example: the scorecard page, task 03.</p>
+<div class="wf"><figure id="wf"></figure>
+<div class="step"><nav aria-label="Workflow steps"><button type="button" id="wp">Previous</button><button type="button" id="wn">Next</button></nav><div id="wt" aria-live="polite"></div></div></div>
+<div class="who">
+<div><h3>Planner</h3><p>Turns the next piece of the plan into one small task with a success check.</p><p><small>Can read, search and write files. Told to write only task files. No shell.</small></p></div>
+<div><h3>Builder</h3><p>Builds one approved task, with tests. Stops if the task is wrong or unclear.</p><p><small>Can read, edit and use the shell. Told never to push, deploy or save locks.</small></p></div>
+<div><h3>Reviewer</h3><p>Runs the checks itself, then reports pass or fail with evidence.</p><p><small>Can read, search and use the shell. No edit tools, and told to change nothing.</small></p></div>
+<div><h3>Main session</h3><p>The Claude Code chat where Chris works. It commits and pushes the agents’ work.</p><p><small>It built the first pipeline itself. The Reviewer checked that, and its findings became task 01.</small></p></div>
+</div>
+<p class="lead" style="margin-top:26px">These agents only build the app. No agents run inside it.</p>
+</div></section>
+<section class="band" id="built"><div class="in"><h2>Built: a working app, live and public</h2>
+<p class="lead">Data moves through six steps. Choose one to see what it does.</p>
+<div class="flow" id="flow"></div><div class="info" id="info" aria-live="polite"></div>
+<div class="facts"><p><b>232</b>tests pass, including browser tests</p><p><b>3</b>build agents: Planner, Builder and Reviewer</p><p><b>10 of 16</b>week 16 games locked before kickoff</p><p><b>31</b>players in those games, all graded</p></div>
+<p class="links"><a href="https://snap-judgment-site.amplify.app">Live scorecard</a><a href="https://github.com/chrismc89/snap-judgment">GitHub repository</a></p>
+</div></section>
+<section class="band blue" id="arch"><div class="in"><h2>Architecture: one data file feeds the page and Claude</h2>
+<p class="lead">Python does all the calling and grading, then writes one file. The page and the MCP server only read it. Choose any box for details.</p>
+<div class="af"><figure id="af"></figure><div id="ai" aria-live="polite"></div></div>
+<p class="lead" style="margin-top:18px">The dashed box is optional: people who want it install the MCP server themselves.</p>
+</div></section>
+<section class="band soft" id="mcp"><div class="in"><h2>Ask Claude: the MCP server, as built</h2>
+<p class="lead">A second way to read the same scorecard. It runs on the user’s own computer and gives Claude three read-only tools.</p>
+<div class="tri" id="tri"></div>
+<div class="ask"><h3>See how it answers</h3><div class="pick" id="qs"></div><div class="say" id="say" aria-live="polite"></div><p class="src">Example answers, written from what the tools returned with the December 29, 2026 data.</p></div>
+<div class="two"><div><h3>How it stays honest</h3><ul class="rows" id="gl"></ul></div>
+<div><h3>Install it</h3><p style="margin-top:10px">From a copy of the repo:</p>
+<div class="cmd"><pre><code>uv sync --group mcp</code></pre><button type="button">Copy</button></div>
+<div class="cmd"><pre><code>claude mcp add snap-judgment -- uv run --locked --group mcp snap-mcp</code></pre><button type="button">Copy</button></div>
+<h3 style="margin-top:28px">Status and limits</h3><ul class="rows" id="ml"></ul>
+<p class="links"><a href="https://github.com/chrismc89/snap-judgment/pull/4">Pull request</a><a href="https://github.com/chrismc89/snap-judgment/blob/main/docs/tasks/04-mcp-server.md">Full task spec</a></p></div></div>
+</div></section>
+<footer class="band soft"><div class="in"><p><small>Data: <a href="https://github.com/nflverse/nflverse-data">nflverse</a>, CC BY 4.0. Non-commercial; no betting features. Results and setup are in the <a href="https://github.com/chrismc89/snap-judgment#readme">README</a>.</small></p></div></footer>
+<script>{
+const $=i=>document.getElementById(i);
+const press=(el,i)=>[...el.children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+const B=a=>a.map(x=>`<button type="button">${x}</button>`).join('');
+const group=(el,html,fn,start)=>{el.innerHTML=html;[...el.children].forEach((b,i)=>b.onclick=()=>{press(el,i);fn(i)});press(el,start);fn(start)};
+const W=[['Load','Downloads public nflverse data and saves a dated copy, so results can be reproduced later.'],['Join','Matches injury reports to games and snap counts by player ID, never by name.'],['Call','Applies rule sets v1 and v2. Both are frozen, and neither ever sees the snap counts.'],['Lock','Previews calls, then saves them before kickoff. Git commit times are the proof. Used on 10 real games in week 16, and all 10 pass the project’s own check.'],['Score','Grades each call against snap counts and compares it with always guessing “plays”.'],['Show','A web page with weekly views, a v1/v2 switch, filters and evidence for each player, in light and dark.']];
+group($('flow'),B(W.map(x=>x[0])),i=>$('info').innerHTML=`<h3>${W[i][0]}</h3><p>${W[i][1]}</p>`,3);
+
+// agent workflow: [title, job, class], edges [from, to, label]
+const N=[['Planner','Writes the task',''],['Chris','Approves the task','c'],['Builder','Builds and tests',''],['Reviewer','Checks the work',''],['Main session','Commits, pushes','s'],['Chris','Approves the merge','c']];
+const E=['task file','yes','code','pass','pull req.'];
+const flow=v=>{const nw=v?200:144,nh=v?64:84,gp=v?46:59,x=i=>v?4:i*(nw+gp)+1,y=i=>v?i*(nh+gp)+4:16;
+const nd=N.map((n,i)=>`<g class="nd ${n[2]}" data-n="${i}"><rect x="${x(i)}" y="${y(i)}" width="${nw}" height="${nh}" rx="6"/><text x="${x(i)+nw/2}" y="${y(i)+nh/2-4}" text-anchor="middle" font-size="18" font-weight="700">${n[0]}</text><text x="${x(i)+nw/2}" y="${y(i)+nh/2+17}" text-anchor="middle" font-size="14">${n[1]}</text></g>`).join('');
+const line=(k,d,t,tx,ty,a,h)=>`<g class="ed" data-e="${k}" fill="none"><path d="${d}" stroke="currentColor" stroke-width="2.5" /><path d="M0 -6L10 0L0 6Z" fill="currentColor" transform="translate(${h})"/><text x="${tx}" y="${ty}" text-anchor="${a}" font-size="14" font-weight="600" fill="currentColor">${t}</text></g>`;
+const ed=E.map((t,i)=>v?line(i,`M104 ${y(i)+nh+2}V${y(i+1)-10}`,t=='pull req.'?'pull request':t,116,y(i)+nh+28,'start',`104 ${y(i+1)-12}) rotate(90`):line(i,`M${x(i)+nw+3} 66H${x(i+1)-10}`,t,x(i)+nw+gp/2,52,'middle',`${x(i+1)-12} 66`)).join('');
+const back=v?line('f',`M206 ${y(3)+32}H250V${y(2)+32}H214`,'fail: fix it',258,y(3)-18,'start',`216 ${y(2)+32}) rotate(180`):line('f',`M${x(3)+72} 102V136H${x(2)+72}V110`,'fail: fix it and check again',x(2)+nw+gp/2,158,'middle',`${x(2)+72} 112) rotate(-90`);
+return`<svg class="${v?'tall':'wide'}" viewBox="0 0 ${v?340:1161} ${v?622:168}" role="img" aria-label="Workflow: Planner writes a task, Chris approves it, Builder builds it, Reviewer checks it. A fail returns to the Builder. A pass goes to the main session, which commits it, and Chris approves the merge.">${ed}${back}${nd}</svg>`};
+$('wf').innerHTML=flow(0)+flow(1);
+const Q=[[0,'','Planner writes the task','The task file sets the goal, the files to change and an exact success check.'],[1,0,'Chris approves it','Building starts only after this.'],[2,1,'Builder makes the page','It connects the page to the exported data and adds browser tests.'],[3,2,'Reviewer fails it','The page scrolled sideways on narrow phones, and one claim wasn’t true in every view.'],[2,'f','Builder fixes both problems','The Reviewer reports problems but never fixes them, so the work comes back here.'],[3,2,'Reviewer passes it','The second review found both problems fixed.'],[4,3,'Main session commits and pushes','The agents don’t push. The work went into pull request 1, where the GitHub checks passed.'],[5,4,'Chris merges it','Merged on December 23. Deploying to the live site also needs Chris’s approval.']];
+let q=0;const step=()=>{const [n,e,h,t]=Q[q];document.querySelectorAll('#wf [data-n]').forEach(g=>g.classList.toggle('on',g.dataset.n==n));document.querySelectorAll('#wf [data-e]').forEach(g=>g.classList.toggle('on',g.dataset.e===String(e)));
+$('wt').innerHTML=`<small>Step ${q+1} of ${Q.length}</small><h3>${h}</h3><p>${t}</p>`;$('wp').disabled=!q;$('wn').disabled=q==Q.length-1};
+$('wp').onclick=()=>{q--;step()};$('wn').onclick=()=>{q++;step()};step();
+
+// architecture: id, title, sub, class, wide box, tall box, file, detail
+const A=[
+['src','nflverse','Public NFL data','c',[1,120],[36,4],'github.com/nflverse','Injury reports, snap counts, schedules and player IDs, credited under CC BY 4.0. No key or login is needed.'],
+['snap','Snapshot','Dated copy','',[205,120],[36,114],'load.py, data/snapshots/','A saved copy of the data. Backtests and the page use it, so results can be reproduced.'],
+['rules','Join and call','Rules v1 and v2','',[409,120],[36,224],'join.py, rules.py','Matches players by ID, then calls plays, sits or no call. The rules never receive snap counts, so they can’t use the answer.'],
+['lock','Lock','Before kickoff','',[409,262],[216,334],'lock.py, data/locked/','Downloads fresh reports, previews the calls, and saves them once Chris approves. The Git commit time proves they came first.'],
+['score','Score','Grades each call','',[613,120],[36,334],'score.py','The only step that attaches real snap counts. It compares each call with always guessing “plays”.'],
+['json','Scorecard file','One JSON file','s',[817,120],[36,444],'export.py, web/data/scorecard.json','Every published call, grade and total, plus each player’s past play rate from a frozen table (play_rate.py). Locked week 16 calls have no rate, because they came first. Locked and backtest results are never added together.'],
+['page','Web page','AWS Amplify','',[1021,40],[4,564],'web/','A static page anyone can open. It filters and adds up rows, but makes and grades no calls. A new version goes live only when a zip is uploaded.'],
+['mcp','MCP server','Local, read-only','d',[1021,200],[186,564],'mcp_server.py','Runs on the user’s computer. Three tools read the same file, with no network access and no way to save anything.'],
+['ai','Claude','Answers questions','c',[1021,322],[186,674],'Claude Code','Chooses a tool, then answers in its own words. This is the user’s own Claude app. No AI runs inside Snap Judgment.']];
+// from, to, label, wide [path, arrow x y angle, text x y anchor], tall the same
+const L=[
+['src','snap','fetch',['M142 162H193',193,162,0,172,150,'middle'],['M116 70V102',116,102,90,128,96,'start']],
+['snap','rules','reports',['M346 162H397',397,162,0,376,150,'middle'],['M116 180V212',116,212,90,128,206,'start']],
+['rules','score','calls',['M550 162H601',601,162,0,580,150,'middle'],['M116 290V322',116,322,90,104,316,'end']],
+['rules','lock','new games',['M479 206V250',479,250,90,491,234,'start'],['M198 256H270V322',270,322,90,212,248,'start']],
+['lock','score','locked calls',['M550 304H683V216',683,216,-90,616,326,'middle'],['M214 366H208',208,366,180,276,418,'middle']],
+['snap','score','snap counts go only to scoring, never to the rules',['M275 118V72H683V108',683,108,90,479,60,'middle'],['M34 146H16V366H24',24,366,0,0,0,'side']],
+['score','json','export',['M754 162H805',805,162,0,784,150,'middle'],['M116 400V432',116,432,90,128,426,'start']],
+['json','page','reads',['M958 150H988V82H1009',1009,82,0,980,106,'end'],['M76 510V552',76,552,90,88,536,'start']],
+['json','mcp','reads',['M958 174H988V242H1009',1009,242,0,980,226,'end'],['M156 510V530H261V552',261,552,90,190,522,'start']],
+['mcp','ai','3 tools',['M1091 286V310',1091,310,90,1103,304,'start'],['M261 630V662',261,662,90,273,656,'start']]];
+const draw=v=>{const w=n=>v?(n[0]=='lock'?120:['page','mcp','ai'].includes(n[0])?150:160):140,h=v?64:84;
+return`<svg class="${v?'tall':'wide'}" viewBox="0 0 ${v?340:1162} ${v?742:408}" role="group" aria-label="Architecture: nflverse data is saved as a snapshot, joined and called by the rules, locked before kickoff, scored, and exported to one JSON file read by the web page and the MCP server, which Claude uses.">${L.map(([a,b,t,W,H])=>{const e=v?H:W;return`<g class="ed" data-a="${a}" data-b="${b}" fill="none"><path d="${e[0]}" stroke="currentColor" stroke-width="2.5"/><path d="M0 -6L10 0L0 6Z" fill="currentColor" transform="translate(${e[1]} ${e[2]}) rotate(${e[3]})"/><text ${e[6]=='side'?'transform="translate(11 256) rotate(-90)" text-anchor="middle"':`x="${e[4]}" y="${e[5]}" text-anchor="${e[6]}"`} font-size="14" font-weight="600" fill="currentColor">${e[6]=='side'?'snap counts':t}</text></g>`}).join('')}${A.map((n,i)=>{const [x,y]=n[v?5:4],q=w(n);return`<g class="nd ${n[3]}" data-i="${i}" role="button" tabindex="0" aria-label="${n[1]}: ${n[2]}"><rect x="${x}" y="${y}" width="${q}" height="${h}" rx="6"/><text x="${x+q/2}" y="${y+h/2-4}" text-anchor="middle" font-size="17" font-weight="700">${n[1]}</text><text x="${x+q/2}" y="${y+h/2+17}" text-anchor="middle" font-size="14">${n[2]}</text></g>`}).join('')}</svg>`};
+$('af').innerHTML=draw(0)+draw(1);
+const pickA=i=>{const n=A[i];document.querySelectorAll('#af .nd').forEach(g=>{g.classList.toggle('on',g.dataset.i==i);g.setAttribute('aria-pressed',g.dataset.i==i)});document.querySelectorAll('#af .ed').forEach(g=>g.classList.toggle('on',g.dataset.a==n[0]||g.dataset.b==n[0]));
+$('ai').innerHTML=`<h3>${n[1]}</h3><p>${n[7]}</p><small>Where: <code>${n[6]}</code></small>`};
+document.querySelectorAll('#af .nd').forEach(g=>{g.onclick=()=>pickA(+g.dataset.i);g.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();pickA(+g.dataset.i)}}});pickA(5);
+
+const rows=(i,a,c)=>$(i).innerHTML=a.map(([k,t])=>`<li>${c?`<code>${k}</code>`:`<b>${k}</b>`}<span>${t}</span></li>`).join('');
+$('tri').innerHTML=[['find_player','One player’s calls, evidence and results.','A name, or part of one. Team and week are optional.','If several players match, it lists them and asks which one.'],['week_calls','Every v2 call in one week and how it turned out.','A week. Team is optional.','“No call” players are counted, and listed only on request.'],['track_record','How often v1 and v2 were right, beside always guessing “plays”.','Nothing, or one week.','Four separate totals: 2022–2025, the weeks v2 was chosen on, later weeks, and locked.']].map(t=>`<div><h3><code>${t[0]}</code></h3><p>${t[1]}</p><p><b>You give:</b> ${t[2]}</p><p>${t[3]}</p></div>`).join('');
+const K=[['Was the Henderson call right?','What did Snap Judgment say about TreVeyon Henderson in week 15, and was it right?','No, it was wrong. It said he plays, and he didn’t play. He was Questionable with an illness but had practiced in full. Players with that listing played 78% of the time in 2022–2025. This is a backtest call, not one locked before kickoff.'],['Did a locked call miss?','What did Snap Judgment say about Zavier Scott in week 16?','It said he plays, and he didn’t play, so the call missed. He was Questionable with a thumb injury but had practiced in full. This call was locked before kickoff.'],['What about Josh Allen?','What did Snap Judgment say about Josh Allen in week 16?','He isn’t in the published data, so there’s no call to report. That isn’t a “sits” call. It covers only Questionable or Doubtful players who took a snap earlier in the season.'],['What’s the track record?','What is the overall track record this season?','Locked before kickoff, v2 got 4 of 8, the same as always guessing “plays”. In the separate backtest it got 23 of 30 after week 14 and 233 of 263 in weeks 2–14. That last score is flattering, because v2 was chosen on those weeks.']];
+group($('qs'),B(K.map(k=>k[0])),i=>$('say').innerHTML=`<p><b>${K[i][1]}</b></p><p style="margin-top:8px">${K[i][2]}</p>`,0);
+rows('gl',[['Read-only','It can’t make, grade, save or change a call, and it uses no network'],['Labelled','Every call and total says locked or backtest, and the two are never combined'],['History only','The past play rate is described as history for similar listings, not a forecast'],['Dated','Every answer carries the data date and rule version'],['No guessing','Anything missing is reported as “not in the published data”'],['Clear results','Played, did not play, pending and not graded are kept distinct'],['No betting','Claude is told to give no odds or betting advice']]);
+rows('ml',[['Tests','45 of the project’s 232 tests cover the server, and all pass'],['Review','Failed once, over names typed with “Jr.”, then passed, including a final check'],['Merge','Merged into main on December 23; the past play rate was added on December 29'],['Needs','A copy of the repo and a Claude app. Not tested in Claude Desktop'],['Covers','2026 players, with totals only for 2022–2025. No live injury news'],['Wording','Claude writes the answer, so check the page if something looks off']]);
+document.querySelectorAll('.cmd button').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.parentNode.querySelector('code').textContent);b.textContent='Copied'}catch{b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1800)});
+
+}</script></body></html>
