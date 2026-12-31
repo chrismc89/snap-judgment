@@ -17,6 +17,7 @@ dev = [
     "ruff>=0.9",
 ]
 mcp = ["mcp>=2.4,<3"]
+fit = ["scikit-learn>=1.10"]
 
 [build-system]
 requires = ["hatchling"]

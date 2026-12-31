@@ -1,0 +1,147 @@
+{
+  "version": "f1",
+  "seasons": [
+    2022,
+    2025
+  ],
+  "players": 5603,
+  "strength": 3.0,
+  "positions": {
+    "QB": "QB",
+    "RB": "RB",
+    "FB": "RB",
+    "WR": "WR",
+    "TE": "TE",
+    "T": "OL",
+    "G": "OL",
+    "C": "OL",
+    "DE": "DL",
+    "DT": "DL",
+    "LB": "LB",
+    "CB": "DB",
+    "S": "DB",
+    "K": "ST",
+    "P": "ST",
+    "LS": "ST"
+  },
+  "injuries": [
+    "Knee",
+    "Ankle",
+    "Hamstring",
+    "Shoulder",
+    "Illness",
+    "Groin",
+    "Back",
+    "Foot",
+    "Hip",
+    "Calf",
+    "Concussion",
+    "Neck",
+    "Toe",
+    "Quadricep"
+  ],
+  "illness_or_rest": [
+    "Illness",
+    "Not injury related - resting player"
+  ],
+  "intercept": -0.2194394951,
+  "groups": {
+    "listing": {
+      "Doubtful": -3.4526365297,
+      "Questionable, DNP": 0.0304116834,
+      "Questionable, Full": 1.8318551771,
+      "Questionable, Limited": 1.1398469607,
+      "Questionable, none": 0.4505227085
+    },
+    "position_group": {
+      "DB": -0.1785706659,
+      "DL": 0.3900211926,
+      "LB": 0.3996473232,
+      "OL": -0.2228112183,
+      "QB": -1.1579347411,
+      "RB": 0.1038131372,
+      "ST": 0.4273930865,
+      "TE": 0.0737636707,
+      "WR": 0.1646782152
+    },
+    "injury_group": {
+      "Ankle": -0.1576002711,
+      "Back": 0.3012970219,
+      "Calf": -0.0167999525,
+      "Concussion": -0.3631253161,
+      "Foot": 0.5391827699,
+      "Groin": -0.0835915033,
+      "Hamstring": -0.3172435649,
+      "Hip": -0.0954003147,
+      "Illness": 0.6944857521,
+      "Knee": -0.0810965405,
+      "Neck": -0.3612356004,
+      "Quadricep": -0.4225271079,
+      "Shoulder": -0.1528607972,
+      "Toe": 0.6331584005,
+      "Other": -0.1166429757
+    }
+  },
+  "numbers": {
+    "illness_or_rest": {
+      "weight": 0.017334594,
+      "mean": 0.0692486168,
+      "scale": 0.2538764382
+    },
+    "last_share": {
+      "weight": 0.2953614046,
+      "mean": 0.5369355702,
+      "scale": 0.3469402946
+    },
+    "last_three_share": {
+      "weight": -0.0366804285,
+      "mean": 0.5805253138,
+      "scale": 0.3206384718
+    },
+    "games_played": {
+      "weight": 0.4272430746,
+      "mean": 7.2263073354,
+      "scale": 4.3187937792
+    },
+    "weeks_in_a_row": {
+      "weight": 0.058106622,
+      "mean": 1.3728359807,
+      "scale": 2.2721394018
+    },
+    "week": {
+      "weight": -0.495597169,
+      "mean": 10.6687488845,
+      "scale": 4.8967785075
+    },
+    "questionable_before": {
+      "weight": 0.117690081,
+      "mean": 2.1006603605,
+      "scale": 2.4388003607
+    },
+    "player_rate": {
+      "weight": 0.1542945487,
+      "mean": 0.6629609024,
+      "scale": 0.0883413737
+    },
+    "team_rate": {
+      "weight": 0.1825850951,
+      "mean": 0.6608299211,
+      "scale": 0.0517314695
+    },
+    "short_week": {
+      "weight": 0.0476051561,
+      "mean": 0.0665714796,
+      "scale": 0.2492783939
+    },
+    "after_bye": {
+      "weight": -0.0058216017,
+      "mean": 0.0538996966,
+      "scale": 0.225819661
+    },
+    "home": {
+      "weight": -0.003422515,
+      "mean": 0.5124040692,
+      "scale": 0.4998461154
+    }
+  }
+}
