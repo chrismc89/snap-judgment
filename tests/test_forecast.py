@@ -377,6 +377,7 @@ def test_write_saves_the_forecasts_and_their_sources(repo, ready, moved, run):
     assert [g["game_id"] for g in meta["games"]] == [GAME, OTHER]
     for g in meta["games"]:
         assert g["lock"] == ready.relative_to(repo).as_posix()
+        assert g["calls_sha256"] == digest(ready / "calls.csv")
         assert g["injuries_sha256"] == digest(ready / "injuries.csv")
     assert (meta["forecast_version"], meta["snapshot"]) == ("f1", "2026-12-19")
     assert meta["forecast_at"] == "2026-12-20T15:00:00+00:00"
@@ -424,13 +425,21 @@ def test_refuses_a_game_with_no_valid_lock(repo, moved, run):
     assert not saved(repo)
 
 
-def test_refuses_a_lock_whose_report_was_changed_before_its_commit(repo, moved, run):
+@pytest.mark.parametrize("name", ["calls.csv", "injuries.csv"])
+def test_refuses_a_lock_changed_before_its_commit(repo, moved, run, name):
     save_snapshot(moved, repo / "data/snapshots", et("2026-12-19T12:00"))
-    report = add_lock(repo, moved) / "injuries.csv"
-    report.write_bytes(report.read_bytes().replace(b"Questionable", b"Doubtful", 1))
+    file = add_lock(repo, moved) / name
+    file.write_bytes(file.read_bytes().replace(b"Questionable", b"Doubtful", 1))
     commit(repo, SUNDAY_10AM)
     code, text = run(f"--week 17 --game {GAME}")
-    assert code != 0 and "injuries.csv doesn't match its meta.json" in text
+    assert code != 0 and f"the lock's {name} doesn't match its meta.json" in text
+
+
+def test_two_games_saved_in_the_same_second(repo, ready, run):
+    assert run(f"--week 17 --write --game {GAME}")[0] == 0
+    code, text = run(f"--week 17 --write --game {OTHER}")
+    assert code != 0 and "was saved this second. Try again. Nothing saved." in text
+    assert len(saved(repo)) == 1
 
 
 def test_windows_line_ends_keep_the_same_hash(tmp_path):

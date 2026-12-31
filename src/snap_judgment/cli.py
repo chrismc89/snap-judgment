@@ -167,7 +167,10 @@ def cmd_forecast(args: argparse.Namespace) -> None:
         sys.exit(f"{error} Nothing saved.")
     print(f"\nSaved {folder}")
     print("It counts only once its commit is on main before kickoff:")
-    print(f'  git add {folder} && git commit -m "Save week {args.week} forecasts"')
+    # One command per line, because Windows PowerShell 5 has no `&&`.
+    print(f"  git add {folder}")
+    print(f'  git commit -m "Save week {args.week} forecasts"')
+    print("  git push")
 
 
 def cmd_forecast_fit(args: argparse.Namespace) -> None:

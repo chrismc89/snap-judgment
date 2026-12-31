@@ -284,7 +284,7 @@ class Plan:
     season: int
     week: int
     snapshot: str
-    # Each game's ID, first known kickoff, lock folder and the hash of its injuries.csv.
+    # Each game's ID, first known kickoff, lock folder and the hashes of its two files.
     games: list[dict]
     rows: pl.DataFrame
     listed: pl.DataFrame
@@ -339,16 +339,20 @@ def plan_forecast(
             why = [p for p in problems if game in p or "not committed" in p]
             blocked.append(f"{game} has no valid lock" + (f" ({'; '.join(why)})" if why else ""))
             continue
-        report = sha256(folder / "injuries.csv")
-        if report != meta["sha256"]["injuries.csv"]:
-            blocked.append(f"{game}: the lock's injuries.csv doesn't match its meta.json")
+        hashes = {f: sha256(folder / f) for f in ("calls.csv", "injuries.csv")}
+        changed = [f for f, found in hashes.items() if found != meta["sha256"][f]]
+        if changed:
+            blocked.append(
+                f"{game}: the lock's {' and '.join(changed)} doesn't match its meta.json"
+            )
             continue
         chosen.append(
             {
                 "game_id": game,
                 "kickoff": min(known).astimezone(UTC).isoformat(),
                 "lock": folder.as_posix(),
-                "injuries_sha256": report,
+                "calls_sha256": hashes["calls.csv"],
+                "injuries_sha256": hashes["injuries.csv"],
             }
         )
         sheet = pl.read_csv(folder / "calls.csv", schema=lock.CALL_SHEET)
@@ -367,6 +371,8 @@ def write_forecast(plan: Plan, now: datetime, root: Path = FORECAST_ROOT) -> Pat
         raise NotReady("A game in this forecast has already kicked off.")
     saved_at = now.astimezone(UTC)
     folder = root / f"{plan.season}-week-{plan.week:02d}" / saved_at.strftime("%Y%m%dT%H%M%SZ")
+    if folder.exists():
+        raise NotReady(f"{folder.as_posix()} was saved this second. Try again.")
     folder.mkdir(parents=True)
     plan.rows.write_csv(folder / "forecasts.csv")
     meta = {
