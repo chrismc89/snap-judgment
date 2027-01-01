@@ -74,6 +74,11 @@ def cmd_backtest(args: argparse.Namespace) -> None:
             ("2026 weeks 15+", pl.col("week") >= 15),
         ):
             print(f"{label:<15}   {play_rate.brier_text(this.filter(weeks))}")
+        lacking = export.seasons_missing(tables)
+        if lacking:
+            print(f"\nForecast lines left out: the snapshot lacks seasons {lacking}.")
+        else:
+            print("", *forecast.backtest_lines(tables, this), sep="\n")
 
 
 def cmd_lock(args: argparse.Namespace) -> None:
@@ -247,7 +252,7 @@ def cmd_export(args: argparse.Namespace) -> None:
     # Totals of the rows just written, not a second calculation from the tables.
     fields = {
         "record": pl.String, "status": pl.String, "practice": pl.String,
-        "played": pl.Boolean, "play_rate": pl.Int64,
+        "played": pl.Boolean, "play_rate": pl.Int64, "forecast": pl.Int64,
     }  # fmt: skip
     schema = fields | dict.fromkeys(VERSIONS, pl.String)
     rows = [{f: c[f] for f in fields} | {v: c[v]["call"] for v in VERSIONS} for c in data["calls"]]
@@ -258,6 +263,10 @@ def cmd_export(args: argparse.Namespace) -> None:
     print(
         f"Past play rates {play_rate.VERSION}, {SEASON} LOCKED from week "
         f"{play_rate.FIRST_LOCKED_WEEK}: {play_rate.brier_text(rated).lstrip()}"
+    )
+    print(
+        f"Forecast {forecast.VERSION}, {SEASON} LOCKED from week "
+        f"{forecast.FIRST_LOCKED_WEEK}: {forecast.locked_text(calls).lstrip()}"
     )
     show_ungraded(data["left_out"], "left out, not graded")
     print(f"Saved {path}")

@@ -1,7 +1,9 @@
 """Run the commands in a temporary Git repo, with downloads and the clock stubbed."""
 
+import inspect
 import json
 import re
+import shutil
 import subprocess
 from dataclasses import replace
 from datetime import datetime
@@ -11,7 +13,7 @@ import polars as pl
 import pytest
 from test_lock import SUNDAY_2AM, SUNDAY_10AM, WEEK, commit, without_kickoff
 
-from snap_judgment import cli, load
+from snap_judgment import cli, forecast, load
 from snap_judgment.export import scorecard
 from snap_judgment.lock import CALL_SHEET
 
@@ -213,6 +215,9 @@ def test_preview_from_week_17_lists_everyone_with_the_exported_rate(season, tabl
     assert "rate" not in (folder / "meta.json").read_text()
 
 
+FORECAST_HEADER = "Forecast f1, from 2022-2025. BACKTEST. Brier score, lower is better:"
+
+
 def test_backtest_adds_brier_scores_for_2026_only(season, tables, scored, repo, snap):
     header = "Past play rates r1, from 2022-2025. BACKTEST. Brier score, lower is better:"
     code, text = snap(tables, "backtest")
@@ -227,9 +232,19 @@ def test_backtest_adds_brier_scores_for_2026_only(season, tables, scored, repo, 
         tuned,
         "2026 weeks 15+     75 players   by group 0.220   status alone 0.219   "
         "one overall rate 0.234",
+        "",
+        FORECAST_HEADER,
+        "2026 weeks 2-14   891 players   f1 0.181   past play rate 0.189   status alone 0.198   "
+        "one overall rate 0.227",
+        "2026 week 15       75 players   f1 0.221   past play rate 0.220   status alone 0.219   "
+        "one overall rate 0.234",
+        "2026 weeks 15+     75 players   f1 0.221   past play rate 0.220   status alone 0.219   "
+        "one overall rate 0.234",
     ]
-    assert header in snap(tables, "backtest --seasons 2026")[1]
-    assert "Past play rates" not in snap(tables, "backtest --seasons 2022-2025")[1]
+    this_year = snap(tables, "backtest --seasons 2026")[1]
+    assert header in this_year and FORECAST_HEADER in this_year
+    past = snap(tables, "backtest --seasons 2022-2025")[1]
+    assert "Past play rates" not in past and "Forecast" not in past
 
     # A verified locked game leaves these lines, as it leaves the rest of the backtest.
     snap(season, f"lock --week 15 --write --game {GAME} {OTHER}")
@@ -238,6 +253,36 @@ def test_backtest_adds_brier_scores_for_2026_only(season, tables, scored, repo, 
     locked = scored.filter(pl.col("game_id").is_in([GAME, OTHER])).height
     assert lines[0] == tuned
     assert locked and re.search(r"(\d+) players", lines[1])[1] == str(75 - locked)
+    for label in ("2026 week 15 ", "2026 weeks 15+"):
+        assert f" {75 - locked} players   f1 " in next(
+            row for row in lines[4:] if row.startswith(label)
+        )
+    assert "891 players   f1 0.181" in lines[4]
+
+
+def test_backtest_leaves_out_forecasts_without_every_season(tables, snap):
+    no_2022 = replace(tables, snaps=tables.snaps.filter(pl.col("season") > 2022))
+    code, text = snap(no_2022, "backtest --seasons 2026")
+    assert code == 0 and "Past play rates r1" in text and FORECAST_HEADER not in text
+    assert text.endswith("\nForecast lines left out: the snapshot lacks seasons [2022].\n")
+
+
+def test_lock_never_uses_the_forecast(season, repo, snap, monkeypatch):
+    commands = ("lock --week 17", "lock --week 17 --write --all-ready")
+    week_17 = renumber(season, 17)
+    normal = [snap(week_17, c) for c in commands]
+    assert all(code == 0 for code, _ in normal)
+    shutil.rmtree(repo / "data")
+
+    def broken(*args, **kwargs):
+        raise AssertionError("used the forecast")
+
+    for name, value in vars(forecast).items():
+        if inspect.isfunction(value) and value.__module__ == forecast.__name__:
+            monkeypatch.setattr(forecast, name, broken)
+    with pytest.raises(AssertionError, match="used the forecast"):
+        forecast.forecasts()
+    assert [snap(week_17, c) for c in commands] == normal
 
 
 # Scoring

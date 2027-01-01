@@ -730,3 +730,87 @@ def test_shallow_clone_raises_the_usual_error(repo, moved, save, tmp_path_factor
         forecast.read_verified(
             moved.schedules, 2026, WEEK, clone / "data/forecasts", clone / "none"
         )
+
+
+# Grading, worked out by hand
+
+
+def graded(*rows):
+    names = ("record", "week", "status", "practice", "played", "forecast")
+    types = (pl.String, pl.Int64, pl.String, pl.String, pl.Boolean, pl.Int64)
+    schema = {"season": pl.Int64, "gsis_id": pl.String} | dict(zip(names, types, strict=True))
+    full = [(2026, f"p{i}", *row) for i, row in enumerate(rows)]
+    return pl.DataFrame(full, schema=schema, orient="row")
+
+
+PLAYED = ("locked", 17, "Questionable", "Full", True, 80)
+SAT = ("locked", 17, "Questionable", "DNP", False, 50)
+DOUBTFUL = ("locked", 17, "Doubtful", "DNP", False, 0)
+WAITING = ("locked", 17, "Questionable", "Full", None, 60)
+# Neither belongs in the locked line, so their wrong forecasts mustn't move it.
+NOT_COUNTED = [
+    ("backtest", 17, "Questionable", "Full", True, 0),
+    ("locked", 16, "Questionable", "Full", True, None),
+]
+
+
+def test_locked_line_matches_a_hand_count():
+    # f1 (0.04 + 0.25 + 0) / 3. By group, 770/982, 451/864 and 3/519: (0.0466 + 0.2725 + 0) / 3.
+    # Status alone, 3482/5084: (0.0993 + 0.4691 + 0) / 3. Overall, 3485/5603: 0.9166 / 3.
+    result = (
+        "  3 players   f1 0.097   past play rate 0.106   status alone 0.189   "
+        "one overall rate 0.306"
+    )
+    rows = [PLAYED, SAT, DOUBTFUL]
+    assert forecast.locked_text(graded(*rows, *NOT_COUNTED)) == result
+    assert forecast.locked_text(graded(*rows, WAITING, *NOT_COUNTED)) == f"{result}   pending 1"
+
+
+def test_locked_line_with_nobody_graded():
+    assert forecast.locked_text(graded()) == "no graded players yet"
+    assert forecast.locked_text(graded(*NOT_COUNTED)) == "no graded players yet"
+    assert forecast.locked_text(graded(WAITING)) == "no graded players yet   pending 1"
+
+
+@pytest.fixture
+def given(monkeypatch):
+    """Backtest lines for chances given by hand in place of the model's."""
+
+    def go(*rows):
+        scored = graded(
+            *(("backtest", w, *listing, played, None) for w, *listing, played, _ in rows)
+        )
+        chances = {f"p{i}": row[-1] for i, row in enumerate(rows)}
+        monkeypatch.setattr(forecast, "training_rows", lambda tables, done, model: done)
+        monkeypatch.setattr(forecast, "chance", lambda row, model: chances[row["gsis_id"]])
+        return forecast.backtest_lines(None, scored)
+
+    return go
+
+
+FULL, DNP = ("Questionable", "Full"), ("Questionable", "DNP")
+
+
+def test_backtest_brier_matches_a_hand_count(given):
+    lines = given(
+        (16, *DNP, False, 0.505), (2, *FULL, True, 0.9), (14, *DNP, False, 0.5),
+        (15, *FULL, True, 0.795), (16, *FULL, None, 0.1),
+    )  # fmt: skip
+    # Weeks 2-14: (0.01 + 0.25) / 2. Week 15: 0.205 squared. Weeks 15+: with 0.505 squared.
+    assert lines[:4] == [
+        "Forecast f1, from 2022-2025. BACKTEST. Brier score, lower is better:",
+        "2026 weeks 2-14     2 players   f1 0.130   past play rate 0.160   status alone 0.284   "
+        "one overall rate 0.265",
+        "2026 week 15        1 players   f1 0.042   past play rate 0.047   status alone 0.099   "
+        "one overall rate 0.143",
+        "2026 weeks 15+      2 players   f1 0.149   past play rate 0.160   status alone 0.284   "
+        "one overall rate 0.265   pending 1",
+    ]
+
+
+def test_backtest_with_nobody_graded(given):
+    assert given((2, *FULL, None, 0.9))[1:] == ["no graded players yet"]
+    assert given((2, *FULL, True, 0.9))[2:4] == [
+        "2026 week 15      no graded players yet",
+        "2026 weeks 15+    no graded players yet",
+    ]

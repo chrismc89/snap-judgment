@@ -514,6 +514,30 @@ def test_command_scores_locked_rates_from_week_17(season, tables, repo, snap_exp
     )
 
 
+@pytest.mark.parametrize("state", ["played", "one waiting"])
+def test_command_grades_saved_forecasts(moved, repo, snap_export, week_17, state):
+    folder, run = snap_export
+    now = moved
+    if state == "one waiting":
+        now = replace(moved, snaps=moved.snaps.filter(pl.col("game_id") != GAME))
+    for name in ("injuries", "schedules", "snaps", "players"):
+        getattr(now, name).write_parquet(folder / f"{name}.parquet")
+    commit(repo, SUNDAY_2AM)
+    _, problems = week_17()
+    message, out, page = run()
+    assert (message, problems) == ("", []) and "WARNING" not in out
+    locked = pick(json.loads(page), record="locked")
+    done = [c for c in locked if c["played"] is not None]
+    assert done and (len(done) < len(locked)) == (state == "one waiting")
+    f1 = sum((c["forecast"] / 100 - c["played"]) ** 2 for c in done) / len(done)
+    [line] = [row for row in out.splitlines() if row.startswith("Forecast")]
+    start = f"Forecast f1, 2026 LOCKED from week 17: {len(done)} players   f1 {f1:.3f}   "
+    assert line.startswith(f"{start}past play rate ")
+    # The other three match the past play rate line, which covers the same players here.
+    rates = next(row for row in out.splitlines() if row.startswith("Past play rates"))
+    assert line.partition("past play rate ")[2] == rates.partition("by group ")[2]
+
+
 def test_command_warns_about_a_locked_game_with_no_forecast(season, tables, repo, snap_export):
     folder, run = snap_export
     now = renumber(tables, 17)
@@ -525,6 +549,7 @@ def test_command_warns_about_a_locked_game_with_no_forecast(season, tables, repo
     message, out, page = run()
     assert message == "" and f"WARNING: forecast: {GAME} has no saved forecast\n" in out
     assert all(c["forecast"] is None for c in pick(json.loads(page), record="locked"))
+    assert "Forecast f1, 2026 LOCKED from week 17: no graded players yet\n" in out
 
 
 @pytest.mark.parametrize("how", ["uncommitted", "edited", "recommitted", "no_2022"])

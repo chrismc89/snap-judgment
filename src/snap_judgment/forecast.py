@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 
 import polars as pl
 
-from . import lock
+from . import lock, play_rate
 from .join import appearances, build_calls, designated, games, team_games
 from .load import Tables
 from .play_rate import counts
@@ -482,3 +482,47 @@ def game_fault(
     if not all(p and p.isascii() and p.isdigit() and int(p) <= 100 for *_, p in saved):
         return "a forecast is not a whole number from 0 to 100"
     return None
+
+
+# Grading
+
+
+def brier_text(scored: pl.DataFrame, brier: float | None) -> str:
+    """The forecast's Brier score beside simpler ones, all for the players with a result."""
+    pending = scored["played"].null_count()
+    others = play_rate.brier(scored)
+    if others is None:
+        text = "no graded players yet"
+    else:
+        shown = {VERSION: brier, "past play rate": others.pop("by group"), **others}
+        scores_text = "   ".join(f"{name} {score:.3f}" for name, score in shown.items())
+        text = f"{scored.height - pending:>3} players   {scores_text}"
+    return text + (f"   pending {pending}" if pending else "")
+
+
+def locked_text(calls: pl.DataFrame) -> str:
+    """Grade the whole percents published for locked calls, not exact values."""
+    shown = calls.filter(pl.col("record") == "locked", pl.col("forecast").is_not_null())
+    pairs = shown.filter(pl.col("played").is_not_null()).select("forecast", "played").rows()
+    brier = math.fsum((f / 100 - played) ** 2 for f, played in pairs) / (len(pairs) or 1)
+    return brier_text(shown, brier)
+
+
+def backtest_lines(tables: Tables, scored: pl.DataFrame) -> list[str]:
+    """Brier scores from exact values. `scored` is one season's backtest calls with results."""
+    first, last = SEASONS
+    lines = [f"Forecast {VERSION}, from {first}-{last}. BACKTEST. Brier score, lower is better:"]
+    done = scored.filter(pl.col("played").is_not_null()).sort("season", "week", "gsis_id")
+    if not done.height:
+        return [*lines, "no graded players yet"]
+    model = read_model()
+    rows = training_rows(tables, done, model)
+    for label, weeks in (
+        ("2026 weeks 2-14", pl.col("week") <= 14),
+        ("2026 week 15", pl.col("week") == 15),
+        ("2026 weeks 15+", pl.col("week") >= 15),
+    ):
+        graded = rows.filter(weeks)
+        brier = scores(graded, model)[0] if graded.height else None
+        lines.append(f"{label:<15}   {brier_text(scored.filter(weeks), brier)}")
+    return lines
