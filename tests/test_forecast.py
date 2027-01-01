@@ -814,3 +814,19 @@ def test_backtest_with_nobody_graded(given):
         "2026 week 15      no graded players yet",
         "2026 weeks 15+    no graded players yet",
     ]
+
+
+def test_calibration_matches_a_hand_count(given):
+    rows = [(2, 0.0, False), (3, 0.1, True), (4, 0.2, False), (5, 0.3, True), (6, 0.6, True),
+            (7, 0.7, False), (8, 0.79, True), (9, 0.8, True), (10, 0.9, False), (14, 1.0, True),
+            (15, 0.5, True)]  # fmt: skip
+    *_, title, bands = given(*((week, *FULL, played, c) for week, c, played in rows))
+    assert title == (
+        "Calibration, 2026 weeks 2-14: forecast, players, average forecast, share who played"
+    )
+    # A chance on an edge is in the band above it, and 100% is in the last. Week 15 is left out,
+    # so 40-60% is empty.
+    assert bands.split("   ") == [
+        "0-20% 2, 5%, 50%", "20-40% 2, 25%, 50%", "40-60% 0, -, -", "60-80% 3, 70%, 67%",
+        "80-90% 1, 80%, 100%", "90-100% 2, 95%, 50%",
+    ]  # fmt: skip

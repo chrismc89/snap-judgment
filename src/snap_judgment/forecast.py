@@ -508,6 +508,27 @@ def locked_text(calls: pl.DataFrame) -> str:
     return brier_text(shown, brier)
 
 
+# Each band includes its lower end, and the last includes 100%.
+BANDS = (0, 20, 40, 60, 80, 90, 100)
+
+
+def calibration_text(pairs: list[tuple[float, bool]]) -> str:
+    """Players, average chance and share who played, for each band of exact chances."""
+    shown = []
+    for low, high in zip(BANDS, BANDS[1:], strict=False):
+        band = [
+            (c, played)
+            for c, played in pairs
+            if low / 100 <= c and (c < high / 100 or high == BANDS[-1])
+        ]
+        n, average, share = len(band), "-", "-"
+        if n:
+            average = f"{math.fsum(c for c, _ in band) / n:.0%}"
+            share = f"{sum(played for _, played in band) / n:.0%}"
+        shown.append(f"{low}-{high}% {n}, {average}, {share}")
+    return "   ".join(shown)
+
+
 def backtest_lines(tables: Tables, scored: pl.DataFrame) -> list[str]:
     """Brier scores from exact values. `scored` is one season's backtest calls with results."""
     first, last = SEASONS
@@ -525,4 +546,10 @@ def backtest_lines(tables: Tables, scored: pl.DataFrame) -> list[str]:
         graded = rows.filter(weeks)
         brier = scores(graded, model)[0] if graded.height else None
         lines.append(f"{label:<15}   {brier_text(scored.filter(weeks), brier)}")
-    return lines
+    tuned = rows.filter(pl.col("week") <= 14)
+    pairs = [(chance(r, model), r["played"]) for r in tuned.iter_rows(named=True)]
+    return [
+        *lines,
+        "Calibration, 2026 weeks 2-14: forecast, players, average forecast, share who played",
+        calibration_text(pairs),
+    ]

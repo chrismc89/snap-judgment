@@ -240,6 +240,9 @@ def test_backtest_adds_brier_scores_for_2026_only(season, tables, scored, repo, 
         "one overall rate 0.234",
         "2026 weeks 15+     75 players   f1 0.221   past play rate 0.220   status alone 0.219   "
         "one overall rate 0.234",
+        "Calibration, 2026 weeks 2-14: forecast, players, average forecast, share who played",
+        "0-20% 58, 3%, 2%   20-40% 33, 34%, 42%   40-60% 160, 52%, 52%   60-80% 371, 71%, 69%   "
+        "80-90% 202, 85%, 85%   90-100% 67, 92%, 88%",
     ]
     this_year = snap(tables, "backtest --seasons 2026")[1]
     assert header in this_year and FORECAST_HEADER in this_year
