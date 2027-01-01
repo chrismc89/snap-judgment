@@ -14,7 +14,7 @@ he did in earlier games. It sits beside the call and the past play rate. It is a
   3–8). It reads the forecasts Phase 1 saved, so nothing locked depends on it.
 
 **Why.** A quick exploration on December 31 (not in the repo) trained on 2022–2025 and tested on 2026
-weeks 2–14, the same 889 players as the scorecard. Brier score, lower is better:
+weeks 2–14: 889 players, where the scorecard has 891. Brier score, lower is better:
 
 | Forecast | All players | Questionable only |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ weeks 2–14, the same 889 players as the scorecard. Brier score, lower is bette
 | Boosted trees, all features | 0.180 | 0.192 |
 
 With the `f1` features, the gain over `r1` is about 5%, and it stayed well calibrated: players given
-about 70% played 68% of the time. Depth charts and rosters added only 0.4 points and need new data
+about 70% played 68% of the time. Depth charts and rosters took only 0.001 off the Brier score and need new data
 loading, so they wait for an `f2`. The player's own Questionable history and his team's
 reporting habits helped most; the depth chart added almost nothing once recent snap share was in.
 With the `f1` features, 46 Questionable players got 90% or more, and 96% of them played. Those 2026 weeks have now been looked at, so they can't prove `f1`. Only locked weeks can.
@@ -41,7 +41,7 @@ same numbers.
 **1. The model:** new `src/snap_judgment/forecast.py` and `src/snap_judgment/forecast_f1.json`
 - Logistic regression, chosen over boosted trees: as good or better here, and every coefficient can be
   read and checked. Fit on the 2022–2025 regular seasons, same scope as the calls: Questionable or Doubtful
-  players who took a snap in their previous game.
+  players who took a snap in any earlier game that season.
 - Features, all known before kickoff. Each is a column the Builder can point to in the snapshot:
 
   | Feature | From |
@@ -115,7 +115,7 @@ same numbers.
 
   ```text
   Forecast f1, from 2022-2025. BACKTEST. Brier score, lower is better:
-  2026 weeks 2-14   889 players   f1 0.18x   past play rate 0.189   status alone 0.198
+  2026 weeks 2-14   891 players   f1 0.18x   past play rate 0.189   status alone 0.198
   Calibration: 0-20% ... 20-40% ... 40-60% ... 60-80% ... 80-90% ... 90-100%
   ```
 
