@@ -1,4 +1,4 @@
-"""Command line: fetch, backtest, lock, score, export."""
+"""Command line: fetch, backtest, lock, forecast, score, export."""
 
 import argparse
 import sys
@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from . import export, load, lock, play_rate
+from . import export, forecast, load, lock, play_rate
 from .export import SEASON
 from .join import EASTERN, build_calls, leave_out_unmatched, unmatched
 from .rules import CURRENT, VERSIONS
@@ -129,6 +129,78 @@ def cmd_lock(args: argparse.Namespace) -> None:
         print(f'  git add {folder} && git commit -m "Lock week {args.week} calls" && git push')
 
 
+def committed_snapshot() -> tuple[str, load.Tables]:
+    snapshot = load.newest_snapshot()
+    lock.refuse_shallow(snapshot)
+    if lock.committed_at(snapshot) is None:
+        sys.exit(f"{snapshot} is not committed, or changed after its first commit. Nothing saved.")
+    tables = load.read_snapshot(snapshot)
+    missing = export.seasons_missing(tables)
+    if missing:
+        sys.exit(f"{snapshot} lacks seasons {missing}. Nothing saved.")
+    return snapshot.name, tables
+
+
+def cmd_forecast(args: argparse.Namespace) -> None:
+    if args.write and args.week < forecast.FIRST_LOCKED_WEEK:
+        first = forecast.FIRST_LOCKED_WEEK
+        sys.exit(f"{forecast.VERSION} forecasts are saved only from week {first}. Nothing saved.")
+    snapshot, tables = committed_snapshot()
+    try:
+        plan = forecast.plan_forecast(
+            tables, SEASON, args.week, datetime.now(UTC), args.game, snapshot
+        )
+        print(f"Forecast {forecast.VERSION}: the chance he plays, from snapshot {snapshot}\n")
+        for g in plan.games:
+            print(f"  {g['game_id']}, lock {g['lock']}")
+            both = zip(plan.listed.to_dicts(), plan.rows["forecast"], strict=True)
+            for r, percent in both:
+                if r["game_id"] == g["game_id"]:
+                    why = f"{r['status']}, practice: {r['practice'] or 'none listed'}"
+                    print(f"    {percent:>3}%  {r['name']} ({r['position']}, {r['team']}): {why}")
+        if not args.write:
+            print("\nPreview only. To save, add --write.")
+            return
+        # Take the time again, so a kickoff during the run still stops it.
+        folder = forecast.write_forecast(plan, datetime.now(UTC)).as_posix()
+    except (forecast.NotReady, ValueError) as error:
+        sys.exit(f"{error} Nothing saved.")
+    print(f"\nSaved {folder}")
+    print("It counts only once its commit is on main before kickoff:")
+    # One command per line, because Windows PowerShell 5 has no `&&`.
+    print(f"  git add {folder}")
+    print(f'  git commit -m "Save week {args.week} forecasts"')
+    print("  git push")
+
+
+def cmd_forecast_fit(args: argparse.Namespace) -> None:
+    if args.write and forecast.MODEL.exists():
+        sys.exit(f"{forecast.MODEL.name} exists, and it is frozen. Nothing saved.")
+    try:
+        import sklearn  # noqa: F401
+    except ModuleNotFoundError:
+        sys.exit("No scikit-learn. Run `uv sync --group fit` to refit the forecast.")
+    model, check = forecast.fit(load.read_snapshot())
+    first, last = forecast.SEASONS
+    print(f"Fitted on {first}-{last - 1}, checked on {last}. Lower is better:")
+    for strength, (brier, log_loss) in check.items():
+        mark = "   chosen" if strength == model["strength"] else ""
+        print(f"  strength {strength:<6} Brier {brier:.5f}   log loss {log_loss:.5f}{mark}")
+    print(f"\nRefitted on {first}-{last}, {model['players']} players:")
+    found = forecast.values(model)
+    for name, value in found.items():
+        print(f"  {name:<34}{value:>11.6f}")
+    if args.write:
+        print(f"\nSaved {forecast.write_model(model)}")
+    elif not forecast.MODEL.exists():
+        print("\nNothing saved. To freeze it, add --write.")
+    else:
+        saved = forecast.values(forecast.read_model())
+        if found.keys() != saved.keys() or any(abs(found[k] - saved[k]) > 5e-7 for k in found):
+            sys.exit(f"\nDoes NOT match {forecast.MODEL.name}. Stop and tell Chris.")
+        print(f"\nMatches {forecast.MODEL.name} to 6 decimals.")
+
+
 def show_ungraded(rows: list[dict], why: str) -> None:
     for r in rows:
         print(f"  {r['name']} ({r['team']}, {r['game_id']}): {why}")
@@ -216,6 +288,16 @@ def main() -> None:
         help="teams confirmed to have no Out, Doubtful or Questionable players",
     )  # fmt: skip
     p.set_defaults(func=cmd_lock)
+
+    p = sub.add_parser("forecast", help="preview or save forecasts for games already locked")
+    p.add_argument("--week", type=int, required=True)
+    p.add_argument("--game", nargs="+", action="extend", required=True, metavar="ID")
+    p.add_argument("--write", action="store_true", help="save the forecasts (default: preview)")
+    p.set_defaults(func=cmd_forecast)
+
+    p = sub.add_parser("forecast-fit", help="refit the forecast and compare it with the saved one")
+    p.add_argument("--write", action="store_true", help="save it, only if none is saved yet")
+    p.set_defaults(func=cmd_forecast_fit)
 
     p = sub.add_parser("score", help="grade a week's locked calls against current snap counts")
     p.add_argument("--week", type=int, required=True)
