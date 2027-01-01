@@ -77,7 +77,7 @@ Python prepares the data, a static page displays it, and a JSON file is the only
 | CI | GitHub Actions | Runs Ruff and tests on each pull request |
 | Hosting | AWS Amplify, serving `web/` as static files | Free live link; any static host is a fallback |
 
-**Left out on purpose:** React/Next.js, a backend API, a database, machine learning and any LLM call at runtime. None is needed for the submitted idea.
+**Left out on purpose:** React/Next.js, a backend API, a database and any LLM call at runtime. None is needed for the submitted idea. The calls use no model: they come from the rules alone. The forecast shown beside them is a small frozen one, `f1`, a logistic regression.
 
 ## Technical approach
 
@@ -99,12 +99,14 @@ src/snap_judgment/
   join.py              IDs, games, player scope
   rules.py             v1 and v2 as pure functions
   play_rate.py         how often similar listings played in 2022–2025
+  forecast.py          f1, the chance a player plays; saves and checks forecasts
   lock.py              write call sheets before kickoff
   score.py             grade calls, compute the baseline
   export.py            write the page's JSON
   cli.py               the commands below
   mcp_server.py        optional: lets Claude read the page's JSON
 data/locked/           one folder per lock: calls, injury report, metadata
+data/forecasts/        one folder per saved forecast, made from a lock: forecasts, metadata
 data/snapshots/        dated copies of the data that backtests and tests use
 tests/                 unit, leakage and browser tests
 web/                   index.html, app.js, styles.css, data/scorecard.json
@@ -118,6 +120,8 @@ web/                   index.html, app.js, styles.css, data/scorecard.json
 | `uv run snap backtest --seasons 2022-2026` | Scores past weeks |
 | `uv run snap fetch` | Saves a dated snapshot of the data |
 | `uv run snap lock --week 16` | Previews calls for games that are ready; `--write` saves them, with `--game ID [ID ...]` for chosen games or `--all-ready` for every ready game |
+| `uv run snap forecast --week 17 --game ID [ID ...]` | Previews forecasts for games already locked; `--write` saves them, before kickoff only |
+| `uv run snap forecast-fit` | Refits the forecast and checks it against the saved one; needs `uv sync --group fit` |
 | `uv run snap score --week 16` | Grades locked calls once snap counts arrive |
 | `uv run snap export` | Rebuilds the page's data |
 | `uv run --locked --group mcp snap-mcp` | Runs the optional read-only MCP server |

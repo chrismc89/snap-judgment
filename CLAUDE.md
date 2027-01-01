@@ -9,6 +9,10 @@ counts. The plan is `docs/PROJECT_PLAN.md`; the page design is `docs/design/show
 - `uv run snap backtest`: grade past weeks from the newest snapshot
 - `uv run snap lock --week N`: preview calls; `--game ID [ID ...]` limits it to those games. To save,
   add `--write` with either `--game` or `--all-ready`
+- `uv run snap forecast --week N --game ID [ID ...]`: preview forecasts for games already locked;
+  `--write` saves them
+- `uv run snap forecast-fit`: refit `f1` and compare it with the saved model; needs
+  `uv sync --group fit`
 - `uv run snap score --week N`: grade a week
 - `uv run snap export`: write `web/data/scorecard.json` from the newest committed snapshot
 - `uv run snap fetch`: save a new dated snapshot
@@ -31,7 +35,8 @@ counts. The plan is `docs/PROJECT_PLAN.md`; the page design is `docs/design/show
 ## How work happens
 
 Planner, Builder and Reviewer are in `.claude/agents/`. Chris approves each task before it is
-built, and approves every `lock --write`, merge to `main` and deploy.
+built, and approves every `lock --write`, `forecast --write`, merge to `main` and
+deploy.
 
 The main session may push the working branch without asking. It never pushes to `main`, and never
 commits a lock Chris hasn't approved. The agents don't push.
