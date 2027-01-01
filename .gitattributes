@@ -1,0 +1,3 @@
+# Saved locks and forecasts are checked against Git, so their line endings must never change.
+data/locked/** text eol=lf
+data/forecasts/** text eol=lf
