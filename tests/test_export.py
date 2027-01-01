@@ -10,21 +10,22 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from conftest import SNAPSHOT
-from test_cli import add_null_id, drop_mapping, renumber
+from conftest import ROOT, SNAPSHOT
+from test_cli import OTHER, add_null_id, drop_mapping, renumber
+from test_forecast import add_lock, edit_rows
 from test_lock import SUNDAY_2AM, SUNDAY_10AM, WEEK, commit, plan
 from test_play_rate import SHOWN
 
-from snap_judgment import cli, load, lock
-from snap_judgment.export import scorecard
-from snap_judgment.join import UnmatchedPlayers
+from snap_judgment import cli, forecast, load, lock
+from snap_judgment.export import forecast_problems, scorecard
+from snap_judgment.join import UnmatchedPlayers, build_calls
 from snap_judgment.score import summarize
 
 GAME = "2026_15_NO_TB"
 FIELDS = set(
     "record week game_id kickoff gsis_id name position team opponent home status practice injury "
     "last_week last_snaps v1 v2 played snaps offense_snaps offense_pct defense_snaps defense_pct "
-    "st_snaps play_rate".split()
+    "st_snaps play_rate forecast".split()
 )
 TOP_LEVEL = set(
     "schema season data_date rule_version tuned_weeks past locked_games left_out calls".split()
@@ -33,8 +34,8 @@ COUNTS = ("snaps", "offense_snaps", "offense_pct", "defense_snaps", "defense_pct
 THIS_WEEK = (pl.col("season") == 2026) & (pl.col("week") == WEEK)
 
 
-def export(tables, root):
-    return scorecard(tables, "2026-12-23", root)
+def export(tables, root, forecast_root=None):
+    return scorecard(tables, "2026-12-23", root, forecast_root or root / "no-forecasts")
 
 
 def lock_week(tables, repo, when=SUNDAY_10AM, **changes):
@@ -155,11 +156,11 @@ def test_locked_games_leave_the_backtest(season, tables, unlocked, repo):
     assert {c["game_id"] for c in locked} <= ready
     assert not ready & {c["game_id"] for c in rest}
     assert locked and rest and len(locked) + len(rest) == 75
-    # Locked before the rates were published.
-    assert all(c["play_rate"] is None for c in locked)
+    # Locked before the rates and the forecast were published.
+    assert all(c["play_rate"] is None and c["forecast"] is None for c in locked)
     # Apart from that and the label, a lock and a backtest on the same data describe a player
     # identically.
-    same = {"record": "backtest", "play_rate": None}
+    same = {"record": "backtest", "play_rate": None, "forecast": None}
     assert [c | same for c in data["calls"]] == [c | same for c in unlocked["calls"]]
 
 
@@ -259,6 +260,126 @@ def test_practice_not_listed_survives_the_lock_file(season, tables, repo):
     assert {c["team"] for c in rows} == {"NO", "TB"}
     for c in rows:
         assert (c["record"], c["practice"], c["play_rate"]) == ("locked", None, 68)
+
+
+# Forecasts
+
+
+def percents(rows):
+    return {(c["game_id"], c["gsis_id"]): c["forecast"] for c in rows}
+
+
+def calculated(tables, calls, week):
+    """Straight from `forecasts`, for every call in a week."""
+    this_week = calls.filter(pl.col("season") == 2026, pl.col("week") == week)
+    return percents(forecast.forecasts(tables, 2026, week, this_week).to_dicts())
+
+
+def test_every_backtest_row_has_its_week_s_forecast(tables, calls, unlocked):
+    assert all(type(c["forecast"]) is int for c in unlocked["calls"])
+    for week in range(2, 16):
+        rows = pick(unlocked, week=week)
+        assert rows and percents(rows) == calculated(tables, calls, week)
+    assert len({c["forecast"] for c in unlocked["calls"]}) > 50
+
+
+def test_a_week_s_own_snaps_do_not_change_its_forecasts(tables, unlocked, tmp_path):
+    columns = ("offense_snaps", "offense_pct", "defense_snaps", "defense_pct", "st_snaps")
+    wrong = tables.snaps.with_columns(
+        pl.when(THIS_WEEK).then(99 - pl.col(c)).otherwise(pl.col(c)).alias(c) for c in columns
+    )
+    data = export(replace(tables, snaps=wrong), tmp_path)
+    assert percents(data["calls"]) == percents(unlocked["calls"])
+    assert [c["snaps"] for c in data["calls"]] != [c["snaps"] for c in unlocked["calls"]]
+
+
+def test_weeks_with_no_backtest_rows(tables, unlocked, tmp_path):
+    def without(rows):
+        return export(replace(tables, injuries=tables.injuries.filter(~rows)), tmp_path)["calls"]
+
+    ours = pl.col("season") == 2026
+    assert not without(ours)
+    rows = without(ours & (pl.col("week") == 15))
+    assert percents(rows) == percents(c for c in unlocked["calls"] if c["week"] < 15)
+
+
+@pytest.fixture(scope="module")
+def moved():
+    """Week 15's games as week 17's, in a snapshot that has week 16 snap counts."""
+    return renumber(load.read_snapshot(ROOT / "data/snapshots/2026-12-29"), 17)
+
+
+@pytest.fixture
+def week_17(repo, moved):
+    """Lock two games and save their forecasts. Returns both folders and an export."""
+    locks, saved = repo / "data/locked", repo / "data/forecasts"
+
+    def save(forecast_at=SUNDAY_10AM, change=None, write=True):
+        add_lock(repo, moved)
+        commit(repo, SUNDAY_10AM)
+        if write:
+            made = forecast.plan_forecast(
+                moved, 2026, 17, SUNDAY_10AM, [GAME, OTHER], "2026-12-29", locks, saved
+            )
+            folder = forecast.write_forecast(made, SUNDAY_10AM, saved)
+            if change:
+                edit_rows(folder, change)
+            commit(repo, forecast_at)
+        return export(moved, locks, saved), forecast_problems(moved, locks, saved)
+
+    return save
+
+
+def test_saved_forecast_is_shown_even_if_a_new_one_would_differ(moved, week_17):
+    def other_number(rows):
+        return rows.with_columns((pl.col("forecast") + 7) % 101)
+
+    data, problems = week_17(change=other_number)
+    fresh = calculated(moved, build_calls(moved), 17)
+    locked, rest = (pick(data, record=r, week=17) for r in ("locked", "backtest"))
+    assert {c["game_id"] for c in locked} == {GAME, OTHER} and rest and problems == []
+    assert percents(locked) == {k: (fresh[k] + 7) % 101 for k in percents(locked)}
+    assert percents(rest).items() <= fresh.items()
+
+
+@pytest.mark.parametrize("how", ["none", "late", "other players"])
+def test_locked_row_without_a_good_forecast_is_null_and_warned(week_17, how):
+    data, problems = week_17(
+        write=how != "none",
+        forecast_at=SUNDAY_10AM + timedelta(hours=4) if how == "late" else SUNDAY_10AM,
+        change=(lambda rows: rows.head(0)) if how == "other players" else None,
+    )
+    locked, rest = (pick(data, record=r, week=17) for r in ("locked", "backtest"))
+    lost = [c for c in locked if c["forecast"] is None]
+    reason = {
+        "none": "has no saved forecast", "late": "was committed after kickoff",
+        "other players": "its players don't match the lock's",
+    }[how]  # fmt: skip
+    # The late one is after one game's kickoff only, so the other still counts.
+    games = {GAME} if how == "late" else {GAME, OTHER}
+    assert {c["game_id"] for c in lost} == games
+    assert len(problems) == len(games) and all(reason in p for p in problems)
+    assert all(any(g in p for p in problems) for g in games)
+    assert rest and all(type(c["forecast"]) is int for c in rest)
+
+
+@pytest.mark.parametrize("week", [15, 16])
+def test_locked_rows_before_week_17_have_no_forecast(season, tables, repo, week):
+    lock_as(season, week, repo)
+    now = renumber(tables, week)
+    data = export(now, repo)
+    locked, rest = (pick(data, record=r, week=week) for r in ("locked", "backtest"))
+    assert locked and all(c["forecast"] is None for c in locked)
+    assert rest and all(type(c["forecast"]) is int for c in rest)
+    assert forecast_problems(now, repo, repo / "no-forecasts") == []
+
+
+def test_late_lock_has_a_calculated_forecast(season, tables, repo):
+    lock_as(season, 17, repo, when=SUNDAY_10AM + timedelta(hours=4))
+    now = renumber(tables, 17)
+    rows = pick(export(now, repo), game_id=GAME)
+    assert {c["record"] for c in rows} == {"backtest"}
+    assert percents(rows).items() <= calculated(now, build_calls(now), 17).items()
 
 
 # Left out
@@ -391,6 +512,19 @@ def test_command_scores_locked_rates_from_week_17(season, tables, repo, snap_exp
         f"status alone {score(lambda _: 3482 / 5084, 3 / 519)}   "
         f"one overall rate {score(lambda _: 3485 / 5603, 3485 / 5603)}{pending}"
     )
+
+
+def test_command_warns_about_a_locked_game_with_no_forecast(season, tables, repo, snap_export):
+    folder, run = snap_export
+    now = renumber(tables, 17)
+    for name in ("injuries", "schedules", "snaps", "players"):
+        getattr(now, name).write_parquet(folder / f"{name}.parquet")
+    commit(repo, SUNDAY_2AM)
+    (repo / "data/locked").mkdir()
+    lock_as(season, 17, repo / "data/locked")
+    message, out, page = run()
+    assert message == "" and f"WARNING: forecast: {GAME} has no saved forecast\n" in out
+    assert all(c["forecast"] is None for c in pick(json.loads(page), record="locked"))
 
 
 @pytest.mark.parametrize("how", ["uncommitted", "edited", "recommitted", "no_2022"])

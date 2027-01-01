@@ -239,7 +239,7 @@ def cmd_export(args: argparse.Namespace) -> None:
     missing = export.seasons_missing(tables)
     if missing:
         sys.exit(f"{snapshot} lacks seasons {missing}. Not exported.")
-    for p in export.lock_problems(tables):
+    for p in export.lock_problems(tables) + export.forecast_problems(tables):
         print(f"WARNING: {p}")
     data = export.scorecard(tables, snapshot.name)
     path = export.write(data)
