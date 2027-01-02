@@ -467,6 +467,48 @@ def test_past_play_rate_is_explained(open_page):
     )
 
 
+@pytest.mark.parametrize("record", ["locked", "backtest"])
+def test_forecast_comes_from_the_data(open_page, datasets, record):
+    data = copy.deepcopy(datasets["both"])
+    rows = [c for c in data["calls"] if (c["record"], c["week"]) == (record, 15)]
+    # Numbers set by hand, so a page that worked a forecast out would differ.
+    rows[0]["forecast"], rows[1]["forecast"], rows[2]["forecast"] = 43, 0, None
+    del rows[3]["forecast"]
+    page = open_page(data)
+    choose(page, view_id(record, 15))
+
+    def check(row, percent):
+        text = card(page, row).text_content()
+        if percent is None:
+            assert "Forecast" not in text
+            return
+        line = f"Forecast: {percent}% chance he plays"
+        expect(card(page, row).get_by_text(line, exact=True)).to_be_visible()
+        if row.get("play_rate") is not None:
+            assert text.index("Past play rate") < text.index("Forecast") < text.index("Evidence")
+
+    show_all(page)
+    percents = (43, 0, None, None)
+    for row, percent in zip(rows, percents, strict=False):
+        check(row, percent)
+    # The line belongs to the card, so choosing its team or game keeps it.
+    for row, percent in zip(rows, percents, strict=False):
+        for dropdown, value in (("#team", row["team"]), ("#game", row["game_id"])):
+            page.select_option(dropdown, value)
+            show_all(page)
+            check(row, percent)
+
+
+def test_forecast_is_explained(open_page):
+    line = open_page("no_locks").locator("#method p", has_text="Forecast:")
+    expect(line).to_have_text(
+        "Forecast: the chance he takes a snap, from a model of past seasons. It uses his listing, "
+        "position and injury, and his and his team's earlier games. It can't see late news or the "
+        "inactive list, so treat it as a guide. On locked games it appears only if it was "
+        "committed before kickoff. On backtest games it was calculated afterwards."
+    )
+
+
 def test_one_snap_and_both_sides_of_the_ball(open_page, datasets):
     data = copy.deepcopy(datasets["no_locks"])
     row = max(data["calls"], key=lambda c: (c["week"], c["team"] == "ARI"))

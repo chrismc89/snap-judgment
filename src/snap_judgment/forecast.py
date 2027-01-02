@@ -7,14 +7,15 @@ would be a new version, for later weeks only. Everything but `fit` runs without 
 import hashlib
 import json
 import math
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import polars as pl
 
-from . import lock
+from . import lock, play_rate
 from .join import appearances, build_calls, designated, games, team_games
 from .load import Tables
 from .play_rate import counts
@@ -387,3 +388,168 @@ def write_forecast(plan: Plan, now: datetime, root: Path = FORECAST_ROOT) -> Pat
     text = json.dumps(meta, indent=2) + "\n"
     (folder / "meta.json").write_text(text, encoding="utf-8", newline="\n")
     return folder
+
+
+# Checking saved forecasts
+
+SAVED = IDS | {"forecast": pl.Int64}
+
+
+def read_verified(
+    schedules: pl.DataFrame,
+    season: int,
+    week: int,
+    root: Path = FORECAST_ROOT,
+    lock_root: Path = lock.LOCK_ROOT,
+) -> tuple[pl.DataFrame, list[str]]:
+    """Return the saved forecasts that hold up, and why any others don't.
+
+    A forecast counts if it was committed once, before kickoff, and not changed since, and if it
+    covers exactly the players in the lock that counts for its game.
+    """
+    rows, problems = [], []
+    if week < FIRST_LOCKED_WEEK:
+        return pl.DataFrame(schema=SAVED), problems
+    locks = {
+        game: (folder, sheet_players(folder, game))
+        for folder, _, ids in lock._verified_folders(schedules, season, week, lock_root)[0]
+        for game in ids
+    }
+    counted, found = lock._verified_folders(schedules, season, week, root)
+    for problem in found:
+        name, _, reason = problem.partition(": ")
+        meta = json.loads((root / f"{season}-week-{week:02d}" / name / "meta.json").read_bytes())
+        ids = [g["game_id"] for g in meta["games"]]
+        # A fault in one game starts with its ID. Any other fault is the whole folder's.
+        game, _, rest = reason.partition(" ")
+        named = [(game, rest)] if game in ids else [(i, reason) for i in ids]
+        problems += [f"forecast {name}: {i}: {why}" for i, why in named]
+    for folder, meta, ids in counted:
+        saved, fault = saved_rows(folder, meta, season, week)
+        sources = {g["game_id"]: g for g in meta["games"] if g["game_id"] in ids}
+        for game, source in sources.items():
+            reason = fault or game_fault(source, saved[game], locks.get(game))
+            if reason:
+                problems.append(f"forecast {folder.name}: {game}: {reason}")
+            else:
+                rows += [(game, *him, int(percent)) for *him, percent in saved[game]]
+    missing = set(locks) - lock.locked_game_ids(root, season, week)
+    problems += [
+        f"forecast: {game} has no saved forecast" for game in sorted(missing) if locks[game][1]
+    ]
+    return pl.DataFrame(rows, schema=SAVED, orient="row"), problems
+
+
+def sheet_players(folder: Path, game: str) -> list[tuple]:
+    sheet = pl.read_csv(folder / "calls.csv", schema=lock.CALL_SHEET)
+    return sheet.filter(pl.col("game_id") == game).select("gsis_id", "name", "team").rows()
+
+
+def saved_rows(
+    folder: Path, meta: dict, season: int, week: int
+) -> tuple[dict[str, list[tuple]], str | None]:
+    """Each game's saved ID, name, team and forecast as text, or what is wrong with the folder."""
+    file = folder / "forecasts.csv"
+    wanted = (VERSION, season, week)
+    if tuple(meta.get(k) for k in ("forecast_version", "season", "week")) != wanted:
+        return {}, f"its meta.json is not for {VERSION}, {season} week {week}"
+    try:
+        if sha256(file) != meta.get("sha256", {}).get(file.name):
+            return {}, f"{file.name} doesn't match its meta.json"
+        table = pl.read_csv(file, infer_schema=False).select(list(SAVED))
+    except (OSError, pl.exceptions.PolarsError) as error:
+        return {}, f"{file.name} is missing or can't be read ({type(error).__name__})"
+    saved = {g["game_id"]: [] for g in meta["games"]}
+    for game, *rest in table.iter_rows():
+        saved.setdefault(game, []).append(tuple(rest))
+    return saved, None
+
+
+def game_fault(
+    source: dict, saved: list[tuple], locked: tuple[Path, list[tuple]] | None
+) -> str | None:
+    """Why one game's forecasts don't count, or None. `source` is the lock they were made from."""
+    if locked is None:
+        return "it has no lock that counts"
+    folder, players = locked
+    if PurePosixPath(source.get("lock", "")).name != folder.name:
+        return f"it was not made from the lock that counts, {folder.name}"
+    for name in ("calls", "injuries"):
+        if source.get(f"{name}_sha256") != sha256(folder / f"{name}.csv"):
+            return f"the lock's {name}.csv is not the one it was made from"
+    if Counter(row[:3] for row in saved) != Counter(players):
+        return "its players don't match the lock's"
+    if not all(p and p.isascii() and p.isdigit() and int(p) <= 100 for *_, p in saved):
+        return "a forecast is not a whole number from 0 to 100"
+    return None
+
+
+# Grading
+
+
+def brier_text(scored: pl.DataFrame, brier: float | None) -> str:
+    """The forecast's Brier score beside simpler ones, all for the players with a result."""
+    pending = scored["played"].null_count()
+    others = play_rate.brier(scored)
+    if others is None:
+        text = "no graded players yet"
+    else:
+        shown = {VERSION: brier, "past play rate": others.pop("by group"), **others}
+        scores_text = "   ".join(f"{name} {score:.3f}" for name, score in shown.items())
+        text = f"{scored.height - pending:>3} players   {scores_text}"
+    return text + (f"   pending {pending}" if pending else "")
+
+
+def locked_text(calls: pl.DataFrame) -> str:
+    """Grade the whole percents published for locked calls, not exact values."""
+    shown = calls.filter(pl.col("record") == "locked", pl.col("forecast").is_not_null())
+    pairs = shown.filter(pl.col("played").is_not_null()).select("forecast", "played").rows()
+    brier = math.fsum((f / 100 - played) ** 2 for f, played in pairs) / (len(pairs) or 1)
+    return brier_text(shown, brier)
+
+
+# Each band includes its lower end, and the last includes 100%.
+BANDS = (0, 20, 40, 60, 80, 90, 100)
+
+
+def calibration_text(pairs: list[tuple[float, bool]]) -> str:
+    """Players, average chance and share who played, for each band of exact chances."""
+    shown = []
+    for low, high in zip(BANDS, BANDS[1:], strict=False):
+        band = [
+            (c, played)
+            for c, played in pairs
+            if low / 100 <= c and (c < high / 100 or high == BANDS[-1])
+        ]
+        n, average, share = len(band), "-", "-"
+        if n:
+            average = f"{math.fsum(c for c, _ in band) / n:.0%}"
+            share = f"{sum(played for _, played in band) / n:.0%}"
+        shown.append(f"{low}-{high}% {n}, {average}, {share}")
+    return "   ".join(shown)
+
+
+def backtest_lines(tables: Tables, scored: pl.DataFrame) -> list[str]:
+    """Brier scores from exact values. `scored` is one season's backtest calls with results."""
+    first, last = SEASONS
+    lines = [f"Forecast {VERSION}, from {first}-{last}. BACKTEST. Brier score, lower is better:"]
+    done = scored.filter(pl.col("played").is_not_null()).sort("season", "week", "gsis_id")
+    if not done.height:
+        return [*lines, "no graded players yet"]
+    model = read_model()
+    rows = training_rows(tables, done, model)
+    for label, weeks in (
+        ("2026 weeks 2-14", pl.col("week") <= 14),
+        ("2026 week 15", pl.col("week") == 15),
+        ("2026 weeks 15+", pl.col("week") >= 15),
+    ):
+        graded = rows.filter(weeks)
+        brier = scores(graded, model)[0] if graded.height else None
+        lines.append(f"{label:<15}   {brier_text(scored.filter(weeks), brier)}")
+    tuned = rows.filter(pl.col("week") <= 14)
+    pairs = [(chance(r, model), r["played"]) for r in tuned.iter_rows(named=True)]
+    return [
+        *lines,
+        "Calibration, 2026 weeks 2-14: forecast, players, average forecast, share who played",
+        calibration_text(pairs),
+    ]

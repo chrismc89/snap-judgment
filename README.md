@@ -88,6 +88,61 @@ uses one rate for all Questionable players and one for all Doubtful players.
 - These are backtests on final injury files. Week 16 locked calls have no rate, and are in neither
   Brier result.
 
+## Forecast
+
+Beside the call and the past play rate is a forecast: the chance that this player takes at least one
+snap. It comes from a small logistic regression fitted on the 2022–2025 regular seasons, for the same
+players the calls cover. It is not a call, so v1 and v2 don't change. The model is frozen as `f1`, and a
+test refits it from the data and gets the same numbers.
+
+It uses only what the saved nflverse data shows from that week's injury report, the schedule and
+earlier games:
+
+- **His listing:** game status with last practice status, position, main injury, and whether that is
+  illness or rest
+- **His season so far:** snap share in his last game and his last three, games played, and weeks in a
+  row on the injury report
+- **His history:** how often he was listed Questionable before, and how often he then played
+- **His team:** how often it plays its Questionable players
+- **The game:** week of the season, short week, coming off a bye, home or away
+
+A Brier score measures how far a forecast was from what happened; lower is better. This is a backtest
+on the December 29, 2026 snapshot, with every column covering the same players:
+
+| 2026 backtest | Players | Forecast `f1` | Past play rate | Status alone | One overall rate |
+| --- | --- | --- | --- | --- | --- |
+| Weeks 2–14 | 891 | 0.181 | 0.189 | 0.198 | 0.227 |
+| Week 15 | 75 | 0.221 | 0.220 | 0.219 | 0.234 |
+| Weeks 15 and later | 101 | 0.203 | 0.206 | 0.207 | 0.232 |
+
+`f1` was slightly worse than the past play rate in week 15 (0.221 against 0.220) and slightly better
+over weeks 15 and later (0.203 against 0.206), which include week 15. Both are backtests. Games with a
+valid lock are left out.
+
+When `f1` gives a group of players about 70%, about 70% of them should play. For 2026 weeks 2–14:
+
+| Forecast | Players | Average forecast | Share who played |
+| --- | --- | --- | --- |
+| 0–20% | 58 | 3% | 2% |
+| 20–40% | 33 | 34% | 42% |
+| 40–60% | 160 | 52% | 52% |
+| 60–80% | 371 | 71% | 69% |
+| 80–90% | 202 | 85% | 85% |
+| 90–100% | 67 | 92% | 88% |
+
+Each band includes its lower end, and the last includes 100%. Run `uv run snap backtest` to reproduce
+both tables.
+
+- It can't see late news, warmups or the inactive list, which comes out about 90 minutes before kickoff.
+- It knows only the last practice status of the week.
+- The 2026 backtest weeks were seen while choosing the model, and they use final injury files. So only
+  locked weeks test it.
+- Its gains over the past play rate are small, and most Questionable players land between 50% and 80%.
+
+From week 17, forecasts are saved beside each lock and count only if they were committed before
+kickoff and not changed since. Their results will be reported separately, never added to the backtest.
+A locked call without a saved forecast shows none.
+
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/) and Git. No keys or accounts.
@@ -122,6 +177,8 @@ uv run python -m http.server -d web 8000
 | `uv run snap backtest` | Grades past weeks from the saved snapshot; works offline |
 | `uv run snap lock --week 16` | Previews calls for games that haven't started; `--game ID [ID ...]` limits it to those games |
 | `uv run snap lock --week 16 --write --all-ready` | Saves calls for every ready game; use `--game ID [ID ...]` instead to save only those |
+| `uv run snap forecast --week 17 --game ID [ID ...]` | Previews forecasts for games already locked; `--write` saves them, before kickoff only |
+| `uv run snap forecast-fit` | Refits the forecast and checks it against the saved one; needs `uv sync --group fit` once |
 | `uv run snap score --week 16` | Grades a week against current snap counts |
 | `uv run snap export` | Writes the page's data, `web/data/scorecard.json`, from the newest committed snapshot |
 | `uv run snap fetch` | Saves a new dated snapshot of the data |
@@ -183,7 +240,8 @@ diagrams. GitHub shows it as code, so download it and open it in a browser.
 
 The first version of the pipeline was built in the main Claude Code session, then checked by the
 Reviewer. The agent team handled the tasks after that, in [`docs/tasks/`](docs/tasks/). The latest
-is the [past play rate](docs/tasks/06-play-rate.md).
+is the forecast, in two parts: [the model](docs/tasks/07-forecast.md), then
+[showing it](docs/tasks/10-forecast-display.md).
 
 **One example:** the [scorecard page task](docs/tasks/03-scorecard-page.md). The Reviewer failed the
 Builder's first version because it scrolled sideways on narrow phones and made a claim that wasn't

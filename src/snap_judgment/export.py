@@ -6,7 +6,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import lock
+from . import forecast, lock
 from .join import build_calls, games, leave_out_unmatched
 from .load import Tables
 from .play_rate import FIRST_LOCKED_WEEK, play_rate
@@ -37,6 +37,18 @@ def locked_weeks(root: Path) -> list[int]:
 def lock_problems(tables: Tables, root: Path = lock.LOCK_ROOT) -> list[str]:
     weeks = locked_weeks(root)
     return [p for w in weeks for p in lock.read_verified(tables.schedules, SEASON, w, root)[2]]
+
+
+def forecast_problems(
+    tables: Tables, root: Path = lock.LOCK_ROOT, forecast_root: Path = forecast.FORECAST_ROOT
+) -> list[str]:
+    """Why any saved forecast isn't published, or why a locked game has none."""
+    weeks = sorted({*locked_weeks(root), *locked_weeks(forecast_root)})
+    return [
+        p
+        for w in weeks
+        for p in forecast.read_verified(tables.schedules, SEASON, w, forecast_root, root)[1]
+    ]
 
 
 def past_totals(tables: Tables) -> dict:
@@ -77,20 +89,36 @@ def call_rows(scored: pl.DataFrame) -> list[dict]:
             "record", "week", "game_id", "kickoff", "gsis_id", "name", "position", "team",
             "opponent", "home", "status", "practice", "injury", "last_week", "last_snaps",
             *VERSIONS, "played", "snaps", "offense_snaps", "offense_pct", "defense_snaps",
-            "defense_pct", "st_snaps",
+            "defense_pct", "st_snaps", "forecast",
         )
         .to_dicts()
     )  # fmt: skip
     return [row | {"play_rate": published_rate(row)} for row in rows]
 
 
-def scorecard(tables: Tables, data_date: str, root: Path = lock.LOCK_ROOT) -> dict:
+def with_forecasts(rows: pl.DataFrame, found: list[pl.DataFrame]) -> pl.DataFrame:
+    """Add `forecast`, matched on game and player. Null where there is none."""
+    keys = ["game_id", "gsis_id"]
+    none = pl.DataFrame(schema=forecast.SAVED)
+    known = pl.concat([none, *found]).select(*keys, "forecast")
+    return rows.join(known, on=keys, how="left", validate="m:1")
+
+
+def scorecard(
+    tables: Tables,
+    data_date: str,
+    root: Path = lock.LOCK_ROOT,
+    forecast_root: Path = forecast.FORECAST_ROOT,
+) -> dict:
     """Everything the page shows, in a fixed order."""
     schedule = games(tables.schedules)
     records, locked_games, left_out = [], [], []
     for week in locked_weeks(root):
         sheet, verified, _ = lock.read_verified(tables.schedules, SEASON, week, root)
         if sheet is not None:
+            # Only what was saved with the lock. It is never worked out again here.
+            saved, _ = forecast.read_verified(tables.schedules, SEASON, week, forecast_root, root)
+            sheet = with_forecasts(sheet, [saved])
             records.append(attach_outcomes(sheet, tables).with_columns(record=pl.lit("locked")))
         locked_games += [{"week": week, "game_id": g} for g in verified]
         lost = lock.read_left_out(tables.schedules, SEASON, week, root)
@@ -103,6 +131,12 @@ def scorecard(tables: Tables, data_date: str, root: Path = lock.LOCK_ROOT) -> di
     this_season = tables.injuries.filter(pl.col("season") == SEASON)
     usable, lost = leave_out_unmatched(replace(tables, injuries=this_season))
     rest = build_calls(usable).filter(others)
+    # Before any result is attached. `forecasts` itself drops that week's data and later.
+    found = [
+        forecast.forecasts(tables, SEASON, week, rows).select(list(forecast.SAVED))
+        for (week,), rows in rest.partition_by("week", as_dict=True).items()
+    ]
+    rest = with_forecasts(rest, found)
     rest = rest.with_columns(
         pl.col("kickoff").dt.convert_time_zone("UTC").dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     )

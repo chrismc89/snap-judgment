@@ -415,6 +415,29 @@ def test_past_play_rate_is_passed_on_as_text(datasets, published, record):
         assert row.get("past_play_rate") == expected.get(who)
 
 
+@pytest.mark.parametrize("record", ["locked", "backtest"])
+def test_forecast_is_passed_on_as_text(datasets, published, record):
+    data = copy.deepcopy(datasets["both"])
+    rows = pick(data, week=WEEK, record=record)
+    for i, row in enumerate(rows):
+        row["forecast"] = i
+    rows[1]["forecast"] = None
+    del rows[2]["forecast"]
+    expected = {(c["name"], c["team"]): f"{i}%" for i, c in enumerate(rows) if i not in (1, 2)}
+    assert "0%" in expected.values()
+    question = published(data)
+    shown = question("week_calls", week=WEEK, include_no_call=True)[record]
+    assert len(shown) == len(rows)
+    for row in rows[:6]:
+        found = question("find_player", name=row["name"], team=row["team"], week=WEEK)
+        assert len(found["calls"]) == 1
+        shown += found["calls"]
+    for row in shown:
+        who = (row["name"], row["team"])
+        assert ("forecast" in row) == (who in expected)
+        assert row.get("forecast") == expected.get(who)
+
+
 # 7. Read-only and local
 
 
@@ -432,6 +455,14 @@ def test_three_read_only_tools_and_instructions():
     assert "don't work\n  one out" in instructions
     mention = {t.name for t in tools if "past_play_rate" in t.description}
     assert mention == {"find_player", "week_calls"}
+    assert {t.name for t in tools if "`forecast` is a model's" in t.description} == mention
+    plain = " ".join(instructions.split())
+    for rule in (
+        "`forecast` is a model's estimate", "It is not a certainty, and it can't see late news.",
+        "On a locked call it was committed before kickoff; on a backtest call it was calculated "
+        "later. If it is missing, don't work one out.",
+    ):  # fmt: skip
+        assert rule in plain
 
 
 def test_module_imports_little_and_writes_nothing():

@@ -321,6 +321,8 @@ function cardHtml(row) {
   const position = row.position ? `${esc(row.position)} · ` : '';
   // Older data has no play_rate, and calls locked before the rates were published have null.
   const rate = row.play_rate == null ? '' : `<p class="small">Past play rate: ${row.play_rate}%</p>`;
+  // Likewise, a locked call has a forecast only if one was saved with its lock.
+  const forecast = row.forecast == null ? '' : `<p class="small">Forecast: ${row.forecast}% chance he plays</p>`;
   // A player who changes teams midweek can have two rows, so the game is part of the key.
   return `<article class="player" data-key="${esc(row.game_id)} ${esc(row.gsis_id)}">
     <div class="ph">
@@ -335,6 +337,7 @@ function cardHtml(row) {
       <div><dt>Actual</dt>${actual}</div>
     </dl>
     ${rate}
+    ${forecast}
     <details>
       <summary aria-label="Evidence for ${esc(row.name)}">Evidence</summary>
       <div class="det">
