@@ -311,6 +311,109 @@ def test_changed_data_changes_the_page(open_page, datasets):
     expect(changed.locator("h3")).to_have_text(row["name"])
 
 
+# Closes an attribute or a tag first, so it would run wherever it landed unescaped.
+SCRIPT = "\"'><img src=x onerror=window.ran=1>"
+
+
+def leaf_paths(value, path=()):
+    """Where every single value is. Calls share one entry for each field."""
+    if isinstance(value, dict):
+        return {p for k, v in value.items() for p in leaf_paths(v, (*path, k))}
+    if isinstance(value, list):
+        each = [leaf_paths(v, (*path, "*" if isinstance(v, dict) else i)) for i, v in
+                enumerate(value)]  # fmt: skip
+        return set().union(*each)
+    return {path}
+
+
+def put(value, path, new):
+    """Set one value, or the same field in every item of a list."""
+    first, *rest = path
+    for target in value if first == "*" else [value]:
+        if first == "*":
+            put(target, rest, new)
+        elif rest:
+            put(target[first], rest, new)
+        else:
+            target[first] = new
+
+
+@pytest.fixture(scope="module")
+def every_field(datasets):
+    """A few calls of every kind in both records, with every field filled in and shown."""
+    data = copy.deepcopy(datasets["both"])
+    kinds = {}
+    for c in data["calls"]:
+        kinds.setdefault((c["record"], c["week"] == 15, c["status"], c["practice"]), c)
+    data["calls"] = list(kinds.values())
+    for c in data["calls"]:
+        c |= {"forecast": 43, "play_rate": 57, "injury": c["injury"] or "Knee", "played": True}
+        c |= {f"{part}_snaps": 9 for part in ("offense", "defense", "st")}
+        c |= {"snaps": 27, "offense_pct": 31, "defense_pct": 32}
+        for version in VERSIONS:
+            c[version]["grade"] = "correct"
+    assert data["left_out"] and data["locked_games"]
+    return data
+
+
+def assert_no_script_runs(page):
+    """Draw every view, version and card, and look for the image the script hangs on."""
+    shown = ""
+    for view in page.eval_on_selector_all(
+        "#view option:not(:disabled)", "all => all.map(o => o.value)"
+    ):
+        choose(page, view)
+        for version in VERSIONS:
+            choose(page, version=version)
+            show_all(page)
+            page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+            shown += page.locator("body").inner_text()
+            # The page has no images of its own, so this can't miss a slow one.
+            assert page.locator("img, [onerror]").count() == 0
+    assert page.evaluate("window.ran") is None
+    return shown
+
+
+def test_script_in_any_field_of_every_call_is_only_text(open_page, every_field):
+    visible = {
+        "name", "position", "team", "opponent", "status", "injury", "week", "last_week",
+        "last_snaps", "play_rate", "forecast", "offense_pct", "defense_pct", "st_snaps",
+    }  # fmt: skip
+    paths = leaf_paths(every_field["calls"])
+    fields = {path[1:] for path in paths}
+    assert {(f,) for f in visible} | {(v, k) for v in VERSIONS for k in ("call", "grade")} <= fields
+    for field in sorted(fields):
+        data = copy.deepcopy(every_field)
+        put(data["calls"], ("*", *field), SCRIPT)
+        shown = assert_no_script_runs(open_page(data))
+        if field[0] in visible or field[-1] == "call":
+            assert SCRIPT in shown, field
+
+
+def test_script_anywhere_else_in_the_data_is_only_text(page, server, every_field):
+    rest = {k: v for k, v in every_field.items() if k != "calls"}
+    paths = [[p] for p in sorted(leaf_paths(rest), key=str)]
+    # The note about the tuned weeks needs a call in them, so those change together.
+    tuned = [("tuned_weeks", 0), ("tuned_weeks", 1)]
+    paths.append([*tuned, ("calls", "*", "week")])
+    paths.append([p for p in leaf_paths(every_field) if p[0] not in ("schema", "rule_version")])
+    for together in paths:
+        data = copy.deepcopy(every_field)
+        for path in together:
+            put(data, path, SCRIPT)
+        server.serve_json(data)
+        page.goto(server.url)
+        # Some of these leave nothing to show, and then the page says so.
+        page.locator(f'aside:visible, #status:has-text("{ERROR}")').wait_for()
+        if page.locator("aside").is_visible():
+            shown = assert_no_script_runs(page)
+            if together[:2] == tuned:
+                assert f"v2 was chosen on week {SCRIPT}" in shown
+        else:
+            assert page.locator("img, [onerror]").count() == 0
+            assert page.evaluate("window.ran") is None
+
+
 def test_changed_call_is_shown(open_page, datasets):
     data = copy.deepcopy(datasets["no_locks"])
     for c in data["calls"]:
@@ -797,6 +900,87 @@ def test_no_errors_outside_requests_or_replaced_wording(open_page, page, server)
         assert wanted in text
 
 
+def test_page_has_its_security_policy(open_page):
+    page = open_page("no_locks")
+    # A policy in the page covers only what comes after it, so it goes first.
+    first = page.eval_on_selector_all("head > *", "all => all.slice(0, 3).map(e => e.outerHTML)")
+    assert first[0] == '<meta charset="utf-8">'
+    assert 'http-equiv="Content-Security-Policy"' in first[1]
+    assert first[2] == '<meta name="referrer" content="no-referrer">'
+    policy = page.locator("meta[http-equiv=Content-Security-Policy]").get_attribute("content")
+    assert dict(rule.split(" ", 1) for rule in policy.split("; ")) == {
+        "default-src": "'none'", "script-src": "'self'", "style-src": "'self'",
+        "connect-src": "'self'", "img-src": "data:", "base-uri": "'none'",
+        "form-action": "'none'",
+    }  # fmt: skip
+
+
+def test_policy_blocks_inline_scripts_and_styles(open_page):
+    page = open_page("no_locks")
+    blocked = page.evaluate(
+        """async () => {
+          const found = [];
+          document.addEventListener('securitypolicyviolation',
+            (e) => found.push(e.effectiveDirective));
+          const script = document.createElement('script');
+          script.textContent = 'window.ran = 1';
+          document.body.append(script);
+          document.body.insertAdjacentHTML('beforeend',
+            '<img src="data:," onerror="window.ran = 1"><i style="width:1%"></i>');
+          const { width } = document.body.lastElementChild.style;
+          await new Promise((done) => { setTimeout(done, 300); });
+          return { found: found.sort(), ran: window.ran ?? null, width };
+        }"""
+    )
+    assert blocked == {
+        "found": ["script-src-attr", "script-src-elem", "style-src-attr"], "ran": None, "width": "",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1280, 390, 360])
+def test_page_works_under_its_own_policy(open_page, page, datasets, width, scheme):
+    problems = []
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme=scheme)
+    open_page("both")
+    rows = frame(datasets["both"])
+    for view, record, week in (
+        ("backtest-season", "backtest", None), ("backtest-15", "backtest", 15),
+        ("locked-15", "locked", 15),
+    ):  # fmt: skip
+        choose(page, view, "v1")
+        choose(page, version="v2")
+        show_all(page) if week else page.click("#more")
+        page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        chosen = rows.filter(pl.col("record") == record, pl.col("week") == (week or pl.col("week")))
+        expected = []
+        for status, practice in (
+            ("Questionable", "Full"), ("Questionable", "Limited"), ("Questionable", "DNP"),
+            ("Questionable", None), ("Doubtful", ...),
+        ):  # fmt: skip
+            group = chosen.filter(pl.col("status") == status)
+            if practice is not ...:
+                group = group.filter(pl.col("practice").eq_missing(practice))
+            if group.height:
+                expected.append(100 * (group["played"].mean() or 0))
+        meters = page.locator(".meter i")
+        styles = meters.evaluate_all("all => all.map(i => parseFloat(i.style.width))")
+        assert styles == pytest.approx(expected, abs=0.001)
+        if width == 1280:
+            # Phones hide this column, so there is a drawn width only here.
+            drawn = meters.evaluate_all(
+                "all => all.map(i => 100 * i.getBoundingClientRect().width "
+                "/ i.parentElement.getBoundingClientRect().width)"
+            )
+            assert drawn == pytest.approx(expected, abs=0.1)
+        else:
+            assert not meters.first.is_visible()
+    assert problems == []
+
+
 def test_committed_data_loads(page, server):
     server.body = (ROOT / "web/data/scorecard.json").read_bytes()
     page.goto(server.url)
@@ -1179,7 +1363,13 @@ def test_view_in_the_call_sheet_stays_in_place(page, committed, size, anchor):
     page.set_viewport_size({"width": size[0], "height": size[1]})
     # Safari never moves the page itself. Browsers that do must not move it twice.
     if anchor != "as shipped":
-        page.add_style_tag(content=f"html {{ overflow-anchor: {anchor} !important; }}")
+        # Added to the page's own stylesheet, because its policy blocks a new style tag.
+        rule = f"html {{ overflow-anchor: {anchor} !important; }}"
+        page.evaluate(
+            "r => { const s = document.styleSheets[0]; s.insertRule(r, s.cssRules.length); }", rule
+        )
+        now = page.evaluate("getComputedStyle(document.documentElement).overflowAnchor")
+        assert now == anchor
     settle = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
     top = "e => e.getBoundingClientRect().top"
     sheet = page.locator("#sheetView")

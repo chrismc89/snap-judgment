@@ -170,7 +170,7 @@ function showFixedParts() {
   const options = views
     .map((v) => {
       const note = v.disabled ? ' (no games yet)' : '';
-      return `<option value="${v.id}"${v.disabled ? ' disabled' : ''}>${esc(v.label)}${note}</option>`;
+      return `<option value="${esc(v.id)}"${v.disabled ? ' disabled' : ''}>${esc(v.label)}${note}</option>`;
     })
     .join('');
   for (const id of VIEW_SELECTS) $(id).innerHTML = options;
@@ -235,7 +235,7 @@ function headlineNotes(rows, t) {
 
   if (view.record === 'backtest' && t.calls && rows.some(isTuned)) {
     notes.push(
-      `v2 was chosen on ${weeksText(...data.tuned_weeks)}, so its score on those weeks is flattering.`,
+      `v2 was chosen on ${esc(weeksText(...data.tuned_weeks))}, so its score on those weeks is flattering.`,
     );
   }
 
@@ -276,11 +276,15 @@ function showSignal(rows) {
       <td class="wide">${practiceText}</td>
       <td>${num(players)}</td>
       <td><strong>${pct(played, players)}</strong></td>
-      <td class="wide"><div class="meter"><i style="width:${players ? (played / players) * 100 : 0}%"></i></div></td>
+      <td class="wide"><div class="meter"><i data-width="${players ? (played / players) * 100 : 0}"></i></div></td>
       <td>${tag(group[0].v1)}</td>
       <td>${tag(group[0].v2)}</td>
     </tr>`;
   }).join('');
+  // Set here, because the page's security policy blocks inline styles.
+  for (const bar of $('signalRows').querySelectorAll('.meter i')) {
+    bar.style.width = `${bar.dataset.width}%`;
+  }
   $('signal').hidden = !rows.length;
   $('signalEmpty').hidden = rows.length > 0;
 }
@@ -316,21 +320,21 @@ function why(row) {
 
 function cardHtml(row) {
   const result = resultOf(row);
-  const actual = actualLines(row).map((line) => `<dd>${line}</dd>`).join('');
+  const actual = actualLines(row).map((line) => `<dd>${esc(line)}</dd>`).join('');
   const injury = row.injury ? ` (${esc(row.injury)})` : '';
   const position = row.position ? `${esc(row.position)} · ` : '';
   // Older data has no play_rate, and calls locked before the rates were published have null.
-  const rate = row.play_rate == null ? '' : `<p class="small">Past play rate: ${row.play_rate}%</p>`;
+  const rate = row.play_rate == null ? '' : `<p class="small">Past play rate: ${esc(row.play_rate)}%</p>`;
   // Likewise, a locked call has a forecast only if one was saved with its lock.
-  const forecast = row.forecast == null ? '' : `<p class="small">Forecast: ${row.forecast}% chance he plays</p>`;
+  const forecast = row.forecast == null ? '' : `<p class="small">Forecast: ${esc(row.forecast)}% chance he plays</p>`;
   // A player who changes teams midweek can have two rows, so the game is part of the key.
   return `<article class="player" data-key="${esc(row.game_id)} ${esc(row.gsis_id)}">
     <div class="ph">
       <div>
         <h3>${esc(row.name)}</h3>
-        <p>${position}${esc(nickname(row.team))} ${row.home ? 'vs' : '@'} ${esc(nickname(row.opponent))} · Week ${row.week}</p>
+        <p>${position}${esc(nickname(row.team))} ${row.home ? 'vs' : '@'} ${esc(nickname(row.opponent))} · Week ${esc(row.week)}</p>
       </div>
-      <span class="tag t-${result}">${RESULTS[result]}</span>
+      <span class="tag t-${esc(result)}">${RESULTS[result]}</span>
     </div>
     <dl class="pd num">
       <div><dt>Called</dt><dd>${CALLS[row[version].call]}</dd></div>
@@ -343,8 +347,8 @@ function cardHtml(row) {
       <div class="det">
         <p><strong>Designation:</strong> ${esc(row.status)}${injury}</p>
         <p><strong>Last practice:</strong> ${PRACTICE[row.practice] ?? NOT_LISTED}</p>
-        <p><strong>Last game:</strong> Week ${row.last_week}, ${plural(row.last_snaps, 'snap')}</p>
-        <p><strong>Why:</strong> ${why(row)}</p>
+        <p><strong>Last game:</strong> Week ${esc(row.last_week)}, ${esc(plural(row.last_snaps, 'snap'))}</p>
+        <p><strong>Why:</strong> ${esc(why(row))}</p>
       </div>
     </details>
   </article>`;
