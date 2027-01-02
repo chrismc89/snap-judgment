@@ -900,38 +900,49 @@ def test_no_errors_outside_requests_or_replaced_wording(open_page, page, server)
         assert wanted in text
 
 
-@pytest.fixture(scope="module")
-def page_headers():
-    """The headers in `customHttp.yml`, read as text because no YAML reader is installed."""
-    text = (ROOT / "web/customHttp.yml").read_text(encoding="utf-8")
-    pairs = re.findall(r"^      - key: (.+)\n        value: (.+)$", text, re.M)
-    return {key: value.strip('"') for key, value in pairs}
+def test_page_has_its_security_policy(open_page):
+    page = open_page("no_locks")
+    # A policy in the page covers only what comes after it, so it goes first.
+    first = page.eval_on_selector_all("head > *", "all => all.slice(0, 3).map(e => e.outerHTML)")
+    assert first[0] == '<meta charset="utf-8">'
+    assert 'http-equiv="Content-Security-Policy"' in first[1]
+    assert first[2] == '<meta name="referrer" content="no-referrer">'
+    policy = page.locator("meta[http-equiv=Content-Security-Policy]").get_attribute("content")
+    assert dict(rule.split(" ", 1) for rule in policy.split("; ")) == {
+        "default-src": "'none'", "script-src": "'self'", "style-src": "'self'",
+        "connect-src": "'self'", "img-src": "data:", "base-uri": "'none'",
+        "form-action": "'none'",
+    }  # fmt: skip
 
 
-def test_page_headers(page_headers):
-    assert page_headers.keys() == {"Content-Security-Policy", "Referrer-Policy"}
-    assert page_headers["Referrer-Policy"] == "no-referrer"
-    rules = dict(r.split(" ", 1) for r in page_headers["Content-Security-Policy"].split("; "))
-    assert rules.pop("img-src") == "data:"
-    own = {k for k, v in rules.items() if v == "'self'"}
-    assert own == {"script-src", "style-src", "connect-src"}
-    none = {k for k, v in rules.items() if v == "'none'"}
-    assert none == {"default-src", "base-uri", "form-action", "frame-ancestors"}
-    assert rules.keys() == own | none
+def test_policy_blocks_inline_scripts_and_styles(open_page):
+    page = open_page("no_locks")
+    blocked = page.evaluate(
+        """async () => {
+          const found = [];
+          document.addEventListener('securitypolicyviolation',
+            (e) => found.push(e.effectiveDirective));
+          const script = document.createElement('script');
+          script.textContent = 'window.ran = 1';
+          document.body.append(script);
+          document.body.insertAdjacentHTML('beforeend',
+            '<img src="data:," onerror="window.ran = 1"><i style="width:1%"></i>');
+          const { width } = document.body.lastElementChild.style;
+          await new Promise((done) => { setTimeout(done, 300); });
+          return { found: found.sort(), ran: window.ran ?? null, width };
+        }"""
+    )
+    assert blocked == {
+        "found": ["script-src-attr", "script-src-elem", "style-src-attr"], "ran": None, "width": "",
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1280, 390, 360])
-def test_page_works_under_its_own_policy(open_page, page, datasets, page_headers, width, scheme):
+def test_page_works_under_its_own_policy(open_page, page, datasets, width, scheme):
     problems = []
     page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: problems.append(str(e)))
-
-    def add_headers(route):
-        reply = route.fetch()
-        route.fulfill(response=reply, headers=reply.headers | page_headers)
-
-    page.route("**/*", add_headers)
     page.set_viewport_size({"width": width, "height": 844})
     page.emulate_media(color_scheme=scheme)
     open_page("both")
@@ -968,11 +979,6 @@ def test_page_works_under_its_own_policy(open_page, page, datasets, page_headers
         else:
             assert not meters.first.is_visible()
     assert problems == []
-
-    # The policy really was on: it stops an inline style.
-    blocked = """() => { document.body.insertAdjacentHTML('beforeend', '<i style="width:1%"></i>');
-      return document.body.lastElementChild.style.width; }"""
-    assert page.evaluate(blocked) == ""
 
 
 def test_committed_data_loads(page, server):
@@ -1357,7 +1363,13 @@ def test_view_in_the_call_sheet_stays_in_place(page, committed, size, anchor):
     page.set_viewport_size({"width": size[0], "height": size[1]})
     # Safari never moves the page itself. Browsers that do must not move it twice.
     if anchor != "as shipped":
-        page.add_style_tag(content=f"html {{ overflow-anchor: {anchor} !important; }}")
+        # Added to the page's own stylesheet, because its policy blocks a new style tag.
+        rule = f"html {{ overflow-anchor: {anchor} !important; }}"
+        page.evaluate(
+            "r => { const s = document.styleSheets[0]; s.insertRule(r, s.cssRules.length); }", rule
+        )
+        now = page.evaluate("getComputedStyle(document.documentElement).overflowAnchor")
+        assert now == anchor
     settle = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
     top = "e => e.getBoundingClientRect().top"
     sheet = page.locator("#sheetView")

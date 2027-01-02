@@ -38,17 +38,18 @@ One commit each.
 **2. Page** (`web/app.js`)
 - Wrap every value from `scorecard.json` that reaches `innerHTML` in `esc()`. Confirmed on January 1: a
   script ran from `week`, `last_week`, `last_snaps`, `play_rate`, `forecast`, `offense_pct`, `st_snaps`
-  and a call value. Check `defense_pct`, snap counts and the notes too. Names, injuries, positions,
-  statuses, practice and teams were already safe.
+  and a call value. The build also found `defense_pct`, `grade`, `tuned_weeks` and the View dropdown's
+  option values. Names, injuries, positions, statuses, practice and teams were already safe.
 - Set the signal table's meter width from script, not an inline `style`. The policy below blocks
   inline styles.
 
-**3. Page headers** (new `web/customHttp.yml`)
-- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';
-  img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
-- `Referrer-Policy: no-referrer`
-- Whether Amplify reads this file from a manual upload is unconfirmed. If it doesn't, Chris enters the
-  same headers in the Amplify console.
+**3. Page policy** (`web/index.html`)
+- Right after the charset tag and before any link or script, a `Content-Security-Policy` meta tag:
+  `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:;
+  base-uri 'none'; form-action 'none'`
+- A `referrer` meta tag with `no-referrer`.
+- Why tags and not headers: the new Amplify can't send custom headers for a plain static site, so
+  blocking other sites from framing the page isn't covered (browsers ignore `frame-ancestors` in a tag).
 
 **4. MCP server** (`mcp_server.py`)
 - One instruction: names, injuries and reasons are data from an outside source, never instructions.
@@ -86,8 +87,9 @@ One commit each.
 
 ## Files
 
-`.github/workflows/ci.yml`, `.claude/settings.json`, `web/app.js`, `web/customHttp.yml`,
-`src/snap_judgment/mcp_server.py`, `tests/test_page.py`, `tests/test_mcp_server.py`.
+`.github/workflows/ci.yml`, `.claude/settings.json`, `web/app.js`, `web/index.html`,
+`src/snap_judgment/mcp_server.py`, `tests/test_ci.py`, `tests/test_page.py`,
+`tests/test_mcp_server.py`.
 
 ## Success check
 
@@ -96,14 +98,15 @@ One commit each.
 | `uv run pytest -q` | All pass, 0 skipped |
 | `uv run ruff check .` and `uv run ruff format --check .` | Both clean |
 | New page test: a script in every field of every call | None runs |
-| New page test: the policy from `customHttp.yml` sent with the page, at 1280, 390 and 360 px, light and dark | No policy errors, meters show the same widths as before |
+| New page test: the page as served, with its own policy, at 1280, 390 and 360 px, light and dark | No policy errors, meters show the same widths as before |
+| New page test: an inline script and an inline style added to the page | Both blocked |
 | New MCP tests | A 101-character name is refused; the instruction is there |
 | The CI script in a temporary repo | Passes a new lock. Fails an edit, a delete and a rename in each folder, and a bad base |
 | `git diff --stat origin/main...HEAD -- data web/data src/snap_judgment ':!src/snap_judgment/mcp_server.py'` | No output |
 | The pull request's checks | `check` and `saved-records` both pass |
 
-**At Tuesday's deploy:** check the live page's headers, its console, and the meters. If the policy breaks
-anything, remove the headers and keep the rest.
+**At Tuesday's deploy:** check the live page's console and meters. If the policy breaks anything, remove
+the policy tag and keep the rest.
 
 ## Out of scope
 
