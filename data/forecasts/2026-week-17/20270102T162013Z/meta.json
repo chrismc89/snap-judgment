@@ -1,0 +1,103 @@
+{
+  "season": 2026,
+  "week": 17,
+  "forecast_at": "2027-01-02T16:20:13.855592+00:00",
+  "forecast_version": "f1",
+  "snapshot": "2026-12-29",
+  "games": [
+    {
+      "game_id": "2026_17_WAS_JAX",
+      "kickoff": "2027-01-02T21:30:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_KC_LAC",
+      "kickoff": "2027-01-03T01:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_BUF_MIA",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_LA_TB",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_MIN_NYJ",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_NO_ATL",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_NYG_DAL",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_PIT_TEN",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_SEA_CAR",
+      "kickoff": "2027-01-03T18:00:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_LV_ARI",
+      "kickoff": "2027-01-03T21:05:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_DET_CHI",
+      "kickoff": "2027-01-03T21:25:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_PHI_SF",
+      "kickoff": "2027-01-03T21:25:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    },
+    {
+      "game_id": "2026_17_DEN_NE",
+      "kickoff": "2027-01-04T01:20:00+00:00",
+      "lock": "data/locked/2026-week-17/20270102T161841Z",
+      "calls_sha256": "5885824e6c1236161891e5895037bac3de73b4d85af6484a9803aaf4333c9a81",
+      "injuries_sha256": "65551f90e288f75fc02729f871cdd8373a7d3814ca4f48e9c361b62a9a069a86"
+    }
+  ],
+  "sha256": {
+    "forecasts.csv": "8d328ffed675f11f223309ba1b8ad04aac0f8ad6b8b007487bc7758dcb400d51"
+  }
+}
