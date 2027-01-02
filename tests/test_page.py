@@ -311,6 +311,109 @@ def test_changed_data_changes_the_page(open_page, datasets):
     expect(changed.locator("h3")).to_have_text(row["name"])
 
 
+# Closes an attribute or a tag first, so it would run wherever it landed unescaped.
+SCRIPT = "\"'><img src=x onerror=window.ran=1>"
+
+
+def leaf_paths(value, path=()):
+    """Where every single value is. Calls share one entry for each field."""
+    if isinstance(value, dict):
+        return {p for k, v in value.items() for p in leaf_paths(v, (*path, k))}
+    if isinstance(value, list):
+        each = [leaf_paths(v, (*path, "*" if isinstance(v, dict) else i)) for i, v in
+                enumerate(value)]  # fmt: skip
+        return set().union(*each)
+    return {path}
+
+
+def put(value, path, new):
+    """Set one value, or the same field in every item of a list."""
+    first, *rest = path
+    for target in value if first == "*" else [value]:
+        if first == "*":
+            put(target, rest, new)
+        elif rest:
+            put(target[first], rest, new)
+        else:
+            target[first] = new
+
+
+@pytest.fixture(scope="module")
+def every_field(datasets):
+    """A few calls of every kind in both records, with every field filled in and shown."""
+    data = copy.deepcopy(datasets["both"])
+    kinds = {}
+    for c in data["calls"]:
+        kinds.setdefault((c["record"], c["week"] == 15, c["status"], c["practice"]), c)
+    data["calls"] = list(kinds.values())
+    for c in data["calls"]:
+        c |= {"forecast": 43, "play_rate": 57, "injury": c["injury"] or "Knee", "played": True}
+        c |= {f"{part}_snaps": 9 for part in ("offense", "defense", "st")}
+        c |= {"snaps": 27, "offense_pct": 31, "defense_pct": 32}
+        for version in VERSIONS:
+            c[version]["grade"] = "correct"
+    assert data["left_out"] and data["locked_games"]
+    return data
+
+
+def assert_no_script_runs(page):
+    """Draw every view, version and card, and look for the image the script hangs on."""
+    shown = ""
+    for view in page.eval_on_selector_all(
+        "#view option:not(:disabled)", "all => all.map(o => o.value)"
+    ):
+        choose(page, view)
+        for version in VERSIONS:
+            choose(page, version=version)
+            show_all(page)
+            page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+            shown += page.locator("body").inner_text()
+            # The page has no images of its own, so this can't miss a slow one.
+            assert page.locator("img, [onerror]").count() == 0
+    assert page.evaluate("window.ran") is None
+    return shown
+
+
+def test_script_in_any_field_of_every_call_is_only_text(open_page, every_field):
+    visible = {
+        "name", "position", "team", "opponent", "status", "injury", "week", "last_week",
+        "last_snaps", "play_rate", "forecast", "offense_pct", "defense_pct", "st_snaps",
+    }  # fmt: skip
+    paths = leaf_paths(every_field["calls"])
+    fields = {path[1:] for path in paths}
+    assert {(f,) for f in visible} | {(v, k) for v in VERSIONS for k in ("call", "grade")} <= fields
+    for field in sorted(fields):
+        data = copy.deepcopy(every_field)
+        put(data["calls"], ("*", *field), SCRIPT)
+        shown = assert_no_script_runs(open_page(data))
+        if field[0] in visible or field[-1] == "call":
+            assert SCRIPT in shown, field
+
+
+def test_script_anywhere_else_in_the_data_is_only_text(page, server, every_field):
+    rest = {k: v for k, v in every_field.items() if k != "calls"}
+    paths = [[p] for p in sorted(leaf_paths(rest), key=str)]
+    # The note about the tuned weeks needs a call in them, so those change together.
+    tuned = [("tuned_weeks", 0), ("tuned_weeks", 1)]
+    paths.append([*tuned, ("calls", "*", "week")])
+    paths.append([p for p in leaf_paths(every_field) if p[0] not in ("schema", "rule_version")])
+    for together in paths:
+        data = copy.deepcopy(every_field)
+        for path in together:
+            put(data, path, SCRIPT)
+        server.serve_json(data)
+        page.goto(server.url)
+        # Some of these leave nothing to show, and then the page says so.
+        page.locator(f'aside:visible, #status:has-text("{ERROR}")').wait_for()
+        if page.locator("aside").is_visible():
+            shown = assert_no_script_runs(page)
+            if together[:2] == tuned:
+                assert f"v2 was chosen on week {SCRIPT}" in shown
+        else:
+            assert page.locator("img, [onerror]").count() == 0
+            assert page.evaluate("window.ran") is None
+
+
 def test_changed_call_is_shown(open_page, datasets):
     data = copy.deepcopy(datasets["no_locks"])
     for c in data["calls"]:
