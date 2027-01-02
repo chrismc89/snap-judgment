@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/data/locked/**)",
+      "Edit(/data/snapshots/**)",
+      "Edit(/data/forecasts/**)",
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)"
+    ],
+    "ask": [
+      "Bash(*snap lock*--write*)",
+      "Bash(*snap forecast*--write*)",
+      "Bash(git push * main*)",
+      "Bash(git push *:main*)",
+      "Bash(gh api*pulls/*/merge*)"
+    ]
+  }
+}
