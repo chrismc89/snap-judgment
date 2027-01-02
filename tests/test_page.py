@@ -900,6 +900,81 @@ def test_no_errors_outside_requests_or_replaced_wording(open_page, page, server)
         assert wanted in text
 
 
+@pytest.fixture(scope="module")
+def page_headers():
+    """The headers in `customHttp.yml`, read as text because no YAML reader is installed."""
+    text = (ROOT / "web/customHttp.yml").read_text(encoding="utf-8")
+    pairs = re.findall(r"^      - key: (.+)\n        value: (.+)$", text, re.M)
+    return {key: value.strip('"') for key, value in pairs}
+
+
+def test_page_headers(page_headers):
+    assert page_headers.keys() == {"Content-Security-Policy", "Referrer-Policy"}
+    assert page_headers["Referrer-Policy"] == "no-referrer"
+    rules = dict(r.split(" ", 1) for r in page_headers["Content-Security-Policy"].split("; "))
+    assert rules.pop("img-src") == "data:"
+    own = {k for k, v in rules.items() if v == "'self'"}
+    assert own == {"script-src", "style-src", "connect-src"}
+    none = {k for k, v in rules.items() if v == "'none'"}
+    assert none == {"default-src", "base-uri", "form-action", "frame-ancestors"}
+    assert rules.keys() == own | none
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1280, 390, 360])
+def test_page_works_under_its_own_policy(open_page, page, datasets, page_headers, width, scheme):
+    problems = []
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+
+    def add_headers(route):
+        reply = route.fetch()
+        route.fulfill(response=reply, headers=reply.headers | page_headers)
+
+    page.route("**/*", add_headers)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme=scheme)
+    open_page("both")
+    rows = frame(datasets["both"])
+    for view, record, week in (
+        ("backtest-season", "backtest", None), ("backtest-15", "backtest", 15),
+        ("locked-15", "locked", 15),
+    ):  # fmt: skip
+        choose(page, view, "v1")
+        choose(page, version="v2")
+        show_all(page) if week else page.click("#more")
+        page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        chosen = rows.filter(pl.col("record") == record, pl.col("week") == (week or pl.col("week")))
+        expected = []
+        for status, practice in (
+            ("Questionable", "Full"), ("Questionable", "Limited"), ("Questionable", "DNP"),
+            ("Questionable", None), ("Doubtful", ...),
+        ):  # fmt: skip
+            group = chosen.filter(pl.col("status") == status)
+            if practice is not ...:
+                group = group.filter(pl.col("practice").eq_missing(practice))
+            if group.height:
+                expected.append(100 * (group["played"].mean() or 0))
+        meters = page.locator(".meter i")
+        styles = meters.evaluate_all("all => all.map(i => parseFloat(i.style.width))")
+        assert styles == pytest.approx(expected, abs=0.001)
+        if width == 1280:
+            # Phones hide this column, so there is a drawn width only here.
+            drawn = meters.evaluate_all(
+                "all => all.map(i => 100 * i.getBoundingClientRect().width "
+                "/ i.parentElement.getBoundingClientRect().width)"
+            )
+            assert drawn == pytest.approx(expected, abs=0.1)
+        else:
+            assert not meters.first.is_visible()
+    assert problems == []
+
+    # The policy really was on: it stops an inline style.
+    blocked = """() => { document.body.insertAdjacentHTML('beforeend', '<i style="width:1%"></i>');
+      return document.body.lastElementChild.style.width; }"""
+    assert page.evaluate(blocked) == ""
+
+
 def test_committed_data_loads(page, server):
     server.body = (ROOT / "web/data/scorecard.json").read_bytes()
     page.goto(server.url)
